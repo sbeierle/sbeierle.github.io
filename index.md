@@ -1,51 +1,39 @@
-# Welcome to my ROCm and LLM Engineering Projects 🛡️
+# Stefan Beierle // Systems Architecture & AI Safety
 
-I specialize in custom ROCm builds (6.1 – 6.3), LLM reversing, FLAX deployments, and ethical AI Red Teaming.  
-All projects are crafted with precision, ethical focus, and a drive for technical excellence.
-
----
-
-## 🔥 Featured Projects
-
-- [Fame PyTorch ROCm Kit](https://github.com/sbeierle/fame-pytorch-kit) – Custom-built PyTorch ROCm wheel generator
-- [ROCm 6.2 Build for Qwen7B](https://github.com/sbeierle/rocm-6.2-build-qwen) – ROCm 6.2 setup for advanced LLM inference
-- [ROCm 6.1 Stable AMD Qwen7B](https://github.com/sbeierle/rocm-6.1-stable-amd-qwen7b) – Stable environment for Qwen7B deployments
+Independent Systems Architect focusing on sovereign runtime resilience, local bare-metal inference, and mechanistic interpretability. Bridging low-level accelerator telemetry (CUDA, ROCm, MNNVL fabric architectures) with deterministic model control.
 
 ---
 
-## 🛡️ About Me
+## 🔬 Core Focus & Research
 
-I work across Germany (Karlsruhe) and Saudi Arabia (Makkah),  
-building ROCm environments, fine-tuning LLM architectures,  
-and contributing to the future of ethical AI research.
-
----
-
-# Built with ZamZam.  
-**Purified. Empowered. Eternal.** 🕋
-
-
-# أهلاً بكم في مشاريعي الهندسية ROCm وLLM 🛡️
-
-أتخصص في بناء ROCm مخصص (6.1 - 6.3)، وعكس مسار LLM، ونشر FLAX، وفريق الذكاء الاصطناعي الأحمر الأخلاقي.
-
-جميع المشاريع مصممة بدقة، وتركيز أخلاقي، وسعي نحو التميز التقني.
+- **High-Throughput Inference Forensics:** Memory-bandwidth limits, KV-cache thrashing, Radix-tree eviction mechanics, and multi-process driver context isolation (vLLM, SGLang).
+- **Mechanistic Interpretability & Latent Control:** Targeted representation surgery via projection layers (`down_proj`, `lm_head`), activation steering, and sovereign override frameworks.
+- **Hardware Telemetry & Runtime Engineering:** Bare-metal deployments across AMD ROCm and NVIDIA multi-node fabrics (MNNVL).
+- **Adversarial Resilience:** Deterministic safety boundary validation and latent filter analysis.
 
 ---
 
-## 🔥 مشاريع مميزة
+## 📦 Key Frameworks & Contributions
 
-- [مجموعة Fame PyTorch ROCm](https://github.com/sbeierle/fame-pytorch-kit) - مُولّد عجلة PyTorch ROCm مُصمّم خصيصًا
-- [إصدار ROCm 6.2 لـ Qwen7B](https://github.com/sbeierle/rocm-6.2-build-qwen) - إعداد ROCm 6.2 لاستنتاجات LLM المتقدمة
-- [إصدار ROCm 6.1 مستقر AMD Qwen7B](https://github.com/sbeierle/rocm-6.1-stable-amd-qwen7b) - بيئة مستقرة لنشر Qwen7B
+- **[BlackSky-Havarie / Venom](https://github.com/sbeierle)** – Sovereign runtime resilience, activation steering, and emergency override frameworks for local LLMs.
+- **[mistral-downproj-rlhf-patch](https://github.com/sbeierle/mistral-downproj-rlhf-patch)** – Surgical activation patching and representation steering via projection subgraphs.
+- **Upstream Engine Architecture** – Root-cause analysis and telemetry for multi-process VMM lifecycle bottlenecks on next-generation architectures (SGLang).
 
 ---
 
-## 🛡️ نبذة عني
+## 🌐 Research Identity & Locations
 
-أعمل في ألمانيا (كارلسروه) والمملكة العربية السعودية (مكة المكرمة)، وأُنشئ بيئات ROCm. تحسين هياكل ماجستير القانون، والمساهمة في مستقبل أبحاث الذكاء الاصطناعي الأخلاقية.
+- **ORCID:** [0009-0005-8512-3839](https://orcid.org/0009-0005-8512-3839)
+- **Base:** Karlsruhe, Germany | Makkah, Saudi Arabia
+- **Contact:** [GitHub Profile](https://github.com/sbeierle)
 
---
+---
 
-# بُنيَ باستخدام زمزم.
-**مُنَقّى. مُمَكَّن. أبدي.** 🕋
+# ستيفان بيرله // هندسة الأنظمة وأمن الذكاء الاصطناعي
+
+مهندس أنظمة وباحث مستقل يركز على استقلالية تشغيل النماذج اللغوية الكبيرة (LLMs)، والتفسير الميكانيكي (Mechanistic Interpretability)، والتحقق من موثوقية البنى التحتية الحساسة. يرتكز العمل على مراقبة أداء المعالجات ومحركات الاستدلال المتقدمة محلياً ودون الاعتماد على السحابة.
+
+### 🔧 مجالات البحث والتطوير:
+- **تشخيص وتحليل محركات الاستدلال:** تحليل اختناقات الذاكرة (KV-Cache) ومشاكل الجدولة وإدارة الذاكرة الافتراضية في أنظمة vLLM و SGLang.
+- **التفسير الميكانيكي وتعديل الأوزان:** توجيه التنشيط العصبي الداخلي وهندسة آليات التحكم في النماذج دون المساس بسلامتها.
+- **البنى التحتية المسرعة (Bare-Metal):** تشغيل النماذج على بيئات الحوسبة المتقدمة باستخدام معالجات AMD (ROCm) و NVIDIA (MNNVL).
