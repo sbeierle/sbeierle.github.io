@@ -1,1543 +1,776 @@
 <!DOCTYPE html>
 <html lang="en" dir="ltr">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Stefan Beierle &mdash; GPU Inference Forensics &amp; Root-Cause Resolution</title>
-  <meta name="description" content="Independent GPU Inference Forensics &amp; Root-Cause Resolution across vLLM, SGLang, TensorRT-LLM, and FlashInfer (NVIDIA Hopper/Blackwell &amp; AMD ROCm)." />
-  <style>
-    :root {
-      --bg: #07090d;
-      --bg-elev: #0d1118;
-      --bg-card: #121822;
-      --bg-card-hover: #17202e;
-      --border: #202a3a;
-      --border-strong: #314158;
-      --text: #e6edf3;
-      --text-muted: #94a3b8;
-      --text-dim: #64748b;
-      --accent: #10b981;
-      --accent-soft: rgba(16, 185, 129, 0.13);
-      --cyan: #38bdf8;
-      --cyan-soft: rgba(56, 189, 248, 0.13);
-      --amber: #f59e0b;
-      --amber-soft: rgba(245, 158, 11, 0.13);
-      --rose: #f43f5e;
-      --rose-soft: rgba(244, 63, 94, 0.13);
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-
-    html { scroll-behavior: smooth; }
-
-    body {
-      background-color: var(--bg);
-      background-image:
-        radial-gradient(circle at 12% 0%, rgba(16, 185, 129, 0.08), transparent 38%),
-        radial-gradient(circle at 88% 8%, rgba(56, 189, 248, 0.08), transparent 36%),
-        linear-gradient(rgba(32, 42, 58, 0.22) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(32, 42, 58, 0.22) 1px, transparent 1px);
-      background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
-      color: var(--text);
-      font-family: var(--sans);
-      line-height: 1.55;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    a { color: inherit; text-decoration: none; }
-
-    .container {
-      max-width: 1160px;
-      margin: 0 auto;
-      padding: 0 24px;
-    }
-
-    /* Header */
-    header {
-      position: sticky;
-      top: 0;
-      z-index: 50;
-      background: rgba(7, 9, 13, 0.88);
-      backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--border);
-    }
-
-    .nav-inner {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      min-height: 60px;
-      gap: 14px;
-      padding: 8px 0;
-      flex-wrap: wrap;
-    }
-
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-family: var(--mono);
-      font-size: 0.88rem;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-    }
-
-    .status-dot {
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      background: var(--accent);
-      box-shadow: 0 0 10px var(--accent);
-      flex-shrink: 0;
-    }
-
-    .nav-right {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .nav-link {
-      font-family: var(--mono);
-      font-size: 0.76rem;
-      color: var(--text-muted);
-      padding: 5px 10px;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      transition: all 0.15s ease;
-    }
-
-    .nav-link:hover {
-      border-color: var(--accent);
-      color: var(--text);
-    }
-
-    .lang-switch {
-      display: inline-flex;
-      background: var(--bg-elev);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 2px;
-    }
-
-    .lang-btn {
-      background: transparent;
-      border: none;
-      color: var(--text-muted);
-      font-family: var(--mono);
-      font-size: 0.74rem;
-      font-weight: 700;
-      padding: 4px 9px;
-      border-radius: 4px;
-      cursor: pointer;
-      transition: all 0.15s ease;
-    }
-
-    .lang-btn.active {
-      background: var(--accent);
-      color: #03150e;
-    }
-
-    .lang-btn:hover:not(.active) { color: var(--text); }
-
-    /* Hero Split */
-    .hero {
-      padding: 48px 0 28px;
-    }
-
-    .hero-split {
-      display: grid;
-      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
-      gap: 28px;
-      align-items: start;
-    }
-
-    .eyebrow {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      font-family: var(--mono);
-      font-size: 0.72rem;
-      color: var(--accent);
-      background: var(--accent-soft);
-      border: 1px solid rgba(16, 185, 129, 0.32);
-      padding: 5px 12px;
-      border-radius: 999px;
-      margin-bottom: 18px;
-      letter-spacing: 0.04em;
-    }
-
-    h1 {
-      font-size: clamp(1.95rem, 3.8vw, 3.1rem);
-      line-height: 1.12;
-      font-weight: 800;
-      letter-spacing: -0.025em;
-      margin-bottom: 16px;
-    }
-
-    h1 .highlight { color: var(--accent); }
-
-    .hero-sub {
-      font-size: 1.04rem;
-      color: var(--text-muted);
-      margin-bottom: 24px;
-      max-width: 640px;
-    }
-
-    .hero-sub strong { color: var(--text); font-weight: 600; }
-
-    .hero-cta-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin-bottom: 26px;
-    }
-
-    .btn-primary {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      background: var(--accent);
-      color: #03140d;
-      font-family: var(--mono);
-      font-size: 0.82rem;
-      font-weight: 700;
-      padding: 11px 17px;
-      border-radius: 7px;
-      transition: transform 0.12s ease, opacity 0.12s ease;
-    }
-
-    .btn-primary:hover { transform: translateY(-1px); opacity: 0.94; }
-
-    .btn-secondary {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      background: var(--bg-card);
-      color: var(--text);
-      border: 1px solid var(--border-strong);
-      font-family: var(--mono);
-      font-size: 0.82rem;
-      font-weight: 600;
-      padding: 11px 17px;
-      border-radius: 7px;
-      transition: border-color 0.15s ease, background 0.15s ease;
-    }
-
-    .btn-secondary:hover {
-      border-color: var(--cyan);
-      background: var(--bg-card-hover);
-    }
-
-    /* 4 KPI Cards */
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
-    }
-
-    .kpi-card {
-      background: var(--bg-elev);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 13px 15px;
-    }
-
-    .kpi-val {
-      font-family: var(--mono);
-      font-size: 1.25rem;
-      font-weight: 800;
-      color: var(--text);
-      margin-bottom: 2px;
-    }
-
-    .kpi-val.accent { color: var(--accent); }
-    .kpi-val.cyan { color: var(--cyan); }
-
-    .kpi-lbl {
-      font-size: 0.78rem;
-      color: var(--text-muted);
-      line-height: 1.35;
-    }
-
-    /* 11-Layer Stack Compass Panel */
-    .compass-panel {
-      background: linear-gradient(180deg, rgba(18, 24, 34, 0.96), rgba(11, 15, 22, 0.98));
-      border: 1px solid var(--border-strong);
-      border-radius: 11px;
-      padding: 20px;
-      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
-    }
-
-    .compass-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      margin-bottom: 14px;
-      padding-bottom: 10px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .compass-title {
-      font-family: var(--mono);
-      font-size: 0.78rem;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      color: var(--cyan);
-      text-transform: uppercase;
-    }
-
-    .compass-badge {
-      font-family: var(--mono);
-      font-size: 0.68rem;
-      font-weight: 700;
-      color: var(--accent);
-      background: var(--accent-soft);
-      border: 1px solid rgba(16, 185, 129, 0.35);
-      padding: 3px 8px;
-      border-radius: 4px;
-    }
-
-    .layer-list {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .layer-row {
-      background: rgba(7, 9, 13, 0.65);
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 10px 12px;
-    }
-
-    .layer-row.core {
-      border-color: rgba(16, 185, 129, 0.55);
-      background: rgba(16, 185, 129, 0.06);
-    }
-
-    .layer-row.forensic {
-      border-color: rgba(56, 189, 248, 0.45);
-      background: rgba(56, 189, 248, 0.05);
-    }
-
-    .layer-meta {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 8px;
-      margin-bottom: 6px;
-      font-family: var(--mono);
-      font-size: 0.74rem;
-    }
-
-    .layer-name {
-      color: var(--text);
-      font-weight: 700;
-    }
-
-    .layer-tag {
-      font-size: 0.68rem;
-      color: var(--text-dim);
-      white-space: nowrap;
-    }
-
-    .layer-row.core .layer-tag { color: var(--accent); font-weight: 700; }
-    .layer-row.forensic .layer-tag { color: var(--cyan); font-weight: 700; }
-
-    .bar-track {
-      width: 100%;
-      height: 8px;
-      background: #0a0e14;
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      overflow: hidden;
-      margin-bottom: 6px;
-    }
-
-    .bar-fill {
-      height: 100%;
-      border-radius: 999px;
-      width: 0;
-      transition: width 0.85s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    .bar-fill.dim { background: linear-gradient(90deg, #334155, #475569); }
-    .bar-fill.mid { background: linear-gradient(90deg, #0284c7, #38bdf8); }
-    .bar-fill.core { background: linear-gradient(90deg, #059669, #10b981, #34d399); }
-    .bar-fill.amber { background: linear-gradient(90deg, #d97706, #f59e0b); }
-    .bar-fill.rose { background: linear-gradient(90deg, #be123c, #f43f5e); }
-
-    .layer-sub {
-      font-size: 0.76rem;
-      color: var(--text-muted);
-    }
-
-    .compass-foot {
-      margin-top: 12px;
-      padding-top: 10px;
-      border-top: 1px dashed var(--border);
-      font-family: var(--mono);
-      font-size: 0.72rem;
-      color: var(--amber);
-    }
-
-    /* Sections */
-    section {
-      padding: 30px 0;
-    }
-
-    .section-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-bottom: 18px;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 10px;
-    }
-
-    .section-kicker {
-      font-family: var(--mono);
-      font-size: 0.72rem;
-      text-transform: uppercase;
-      letter-spacing: 0.1em;
-      color: var(--accent);
-      margin-bottom: 4px;
-    }
-
-    h2 {
-      font-size: 1.45rem;
-      font-weight: 700;
-      letter-spacing: -0.015em;
-    }
-
-    /* Benchmark Comparison Bars */
-    .bench-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
-      gap: 14px;
-    }
-
-    .bench-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 18px 20px;
-    }
-
-    .bench-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 10px;
-    }
-
-    .bench-kicker {
-      font-family: var(--mono);
-      font-size: 0.7rem;
-      color: var(--cyan);
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-    }
-
-    .bench-title {
-      font-size: 0.98rem;
-      font-weight: 700;
-      margin-bottom: 12px;
-    }
-
-    .meter-row {
-      margin-bottom: 10px;
-    }
-
-    .meter-row:last-of-type { margin-bottom: 8px; }
-
-    .meter-labels {
-      display: flex;
-      justify-content: space-between;
-      font-family: var(--mono);
-      font-size: 0.73rem;
-      color: var(--text-muted);
-      margin-bottom: 4px;
-    }
-
-    .meter-labels strong { color: var(--text); }
-
-    .bench-note {
-      font-size: 0.8rem;
-      color: var(--text-muted);
-      margin-top: 8px;
-    }
-
-    /* Verification Protocol */
-    .transparency-box {
-      background: linear-gradient(180deg, rgba(18, 24, 34, 0.96), rgba(12, 16, 23, 0.98));
-      border: 1px solid var(--border-strong);
-      border-left: 4px solid var(--accent);
-      border-radius: 10px;
-      padding: 22px 24px;
-    }
-
-    html[dir="rtl"] .transparency-box {
-      border-left: 1px solid var(--border-strong);
-      border-right: 4px solid var(--accent);
-    }
-
-    .transparency-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-      gap: 16px;
-      margin-top: 14px;
-    }
-
-    .rule-item {
-      background: rgba(7, 9, 13, 0.6);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 14px 16px;
-    }
-
-    .rule-tag {
-      font-family: var(--mono);
-      font-size: 0.72rem;
-      font-weight: 700;
-      color: var(--accent);
-      margin-bottom: 6px;
-      display: inline-block;
-    }
-
-    .rule-tag.warn { color: var(--amber); }
-
-    .rule-item p {
-      font-size: 0.88rem;
-      color: var(--text-muted);
-    }
-
-    .rule-item strong { color: var(--text); }
-
-    /* Filter & Search */
-    .controls {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-
-    .filter-group {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 7px;
-    }
-
-    .filter-btn {
-      background: var(--bg-elev);
-      border: 1px solid var(--border);
-      color: var(--text-muted);
-      font-family: var(--mono);
-      font-size: 0.75rem;
-      padding: 6px 11px;
-      border-radius: 6px;
-      cursor: pointer;
-      transition: all 0.15s ease;
-    }
-
-    .filter-btn:hover {
-      border-color: var(--border-strong);
-      color: var(--text);
-    }
-
-    .filter-btn.active {
-      background: var(--cyan-soft);
-      border-color: var(--cyan);
-      color: var(--cyan);
-      font-weight: 700;
-    }
-
-    .search-input {
-      background: var(--bg-elev);
-      border: 1px solid var(--border);
-      color: var(--text);
-      font-family: var(--mono);
-      font-size: 0.8rem;
-      padding: 8px 13px;
-      border-radius: 6px;
-      min-width: 240px;
-      outline: none;
-    }
-
-    .search-input:focus { border-color: var(--accent); }
-
-    /* Case Grid */
-    .case-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
-      gap: 14px;
-    }
-
-    .case-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 18px 20px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 14px;
-      transition: border-color 0.15s ease, transform 0.15s ease, background 0.15s ease;
-    }
-
-    .case-card:hover {
-      border-color: var(--border-strong);
-      background: var(--bg-card-hover);
-      transform: translateY(-2px);
-    }
-
-    .case-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 8px;
-      margin-bottom: 8px;
-    }
-
-    .case-id {
-      font-family: var(--mono);
-      font-size: 0.71rem;
-      color: var(--text-dim);
-      letter-spacing: 0.05em;
-    }
-
-    .badge {
-      font-family: var(--mono);
-      font-size: 0.67rem;
-      font-weight: 700;
-      padding: 3px 8px;
-      border-radius: 4px;
-      white-space: nowrap;
-    }
-
-    .badge-verified {
-      background: var(--accent-soft);
-      color: var(--accent);
-      border: 1px solid rgba(16, 185, 129, 0.35);
-    }
-
-    .badge-hw {
-      background: var(--cyan-soft);
-      color: var(--cyan);
-      border: 1px solid rgba(56, 189, 248, 0.35);
-    }
-
-    .badge-upstream {
-      background: var(--amber-soft);
-      color: var(--amber);
-      border: 1px solid rgba(245, 158, 11, 0.35);
-    }
-
-    .case-title {
-      font-size: 1.02rem;
-      font-weight: 700;
-      margin-bottom: 8px;
-      line-height: 1.3;
-    }
-
-    .case-impact {
-      font-size: 0.87rem;
-      color: var(--text-muted);
-      margin-bottom: 11px;
-    }
-
-    .case-metrics {
-      font-family: var(--mono);
-      font-size: 0.74rem;
-      color: var(--text);
-      background: rgba(7, 9, 13, 0.68);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 8px 10px;
-    }
-
-    .case-footer {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      padding-top: 11px;
-      border-top: 1px solid var(--border);
-      flex-wrap: wrap;
-    }
-
-    .tag-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-
-    .mini-tag {
-      font-family: var(--mono);
-      font-size: 0.67rem;
-      color: var(--text-muted);
-      background: var(--bg);
-      border: 1px solid var(--border);
-      padding: 2px 7px;
-      border-radius: 4px;
-    }
-
-    .case-link {
-      font-family: var(--mono);
-      font-size: 0.77rem;
-      font-weight: 700;
-      color: var(--accent);
-      white-space: nowrap;
-    }
-
-    .case-link:hover { text-decoration: underline; }
-
-    /* Footer */
-    footer {
-      margin-top: 32px;
-      border-top: 1px solid var(--border);
-      background: var(--bg-elev);
-      padding: 36px 0 44px;
-    }
-
-    .footer-grid {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      flex-wrap: wrap;
-      gap: 24px;
-    }
-
-    .footer-main { max-width: 620px; }
-
-    .footer-main h3 {
-      font-size: 1.15rem;
-      margin-bottom: 8px;
-    }
-
-    .footer-main p {
-      font-size: 0.9rem;
-      color: var(--text-muted);
-    }
-
-    .footer-links {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-      font-family: var(--mono);
-      font-size: 0.82rem;
-    }
-
-    .footer-links a { color: var(--cyan); }
-    .footer-links a:hover { text-decoration: underline; }
-
-    .empty-state {
-      grid-column: 1 / -1;
-      text-align: center;
-      padding: 36px;
-      color: var(--text-muted);
-      font-family: var(--mono);
-      border: 1px dashed var(--border);
-      border-radius: 8px;
-    }
-
-    @media (max-width: 920px) {
-      .hero-split { grid-template-columns: 1fr; }
-    }
-
-    @media (max-width: 640px) {
-      .hero { padding-top: 32px; }
-      .kpi-grid { grid-template-columns: 1fr; }
-      .search-input { width: 100%; }
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stefan Beierle — GPU Inference Root-Cause Diagnostics</title>
+<meta name="description" content="Independent GPU inference failure diagnostics for vLLM, SGLang, TensorRT-LLM, and FlashInfer on NVIDIA Hopper/Blackwell and AMD Instinct. Remote, written, fixed scope, zero calls.">
+<meta property="og:title" content="Stefan Beierle — GPU Inference Root-Cause Diagnostics">
+<meta property="og:description" content="Asynchronous root-cause triage and hardware verification for production GPU inference hangs, silent corruption, OOMs, and multi-GPU stalls. No calls.">
+<meta property="og:url" content="https://sbeierle.github.io/">
+<style>
+:root {
+  --bg: #f8fafc;
+  --surface: #ffffff;
+  --surface-alt: #f1f5f9;
+  --ink: #0f172a;
+  --ink-2: #334155;
+  --muted: #64748b;
+  --line: #cbd5e1;
+  --line-soft: #e2e8f0;
+  --accent: #0f766e;
+  --accent-hover: #115e59;
+  --accent-soft: #f0fdfa;
+  --accent-border: #99f6e4;
+  --dark: #0f172a;
+  --dark-2: #1e293b;
+  --dark-line: #334155;
+  --dark-text: #f8fafc;
+  --dark-muted: #94a3b8;
+  --danger-bg: #fef2f2;
+  --danger-ink: #991b1b;
+  --ok-bg: #ecfdf5;
+  --ok-ink: #065f46;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+* { box-sizing: border-box; margin: 0; }
+html { scroll-behavior: smooth; }
+body {
+  font-family: var(--sans);
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3 {
+  line-height: 1.18;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+[dir="rtl"] h1, [dir="rtl"] h2, [dir="rtl"] h3 { letter-spacing: 0; line-height: 1.35; }
+h1 { font-size: clamp(2rem, 4.1vw, 3.15rem); }
+h2 { font-size: clamp(1.5rem, 2.7vw, 2.05rem); }
+h3 { font-size: 1.15rem; }
+a { color: var(--accent); text-underline-offset: 0.2em; }
+a:hover { color: var(--accent-hover); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.w { max-width: 72rem; margin-inline: auto; padding-inline: 1.5rem; }
+
+/* Header */
+header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line-soft);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+header .w {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.75rem;
+  padding-block: 0.9rem;
+}
+.brand {
+  font-weight: 700;
+  font-size: 1.05rem;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  text-decoration: none;
+  margin-inline-end: auto;
+}
+header nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.35rem;
+}
+header nav a {
+  color: var(--ink-2);
+  text-decoration: none;
+  font-size: 0.94rem;
+  font-weight: 500;
+  padding-block: 0.25rem;
+}
+header nav a:hover { color: var(--ink); }
+.lang {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg);
+}
+.lang button {
+  font: 500 0.84rem/1 var(--sans);
+  color: var(--ink-2);
+  background: transparent;
+  border: 0;
+  padding: 0.45rem 0.65rem;
+  cursor: pointer;
+}
+.lang button + button { border-inline-start: 1px solid var(--line); }
+.lang button[aria-pressed="true"] {
+  background: var(--ink);
+  color: #fff;
+}
+
+/* Hero */
+.hero-wrap {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line-soft);
+}
+.hero {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 3rem;
+  align-items: start;
+  padding-block: 3.5rem 4rem;
+}
+.eyebrow {
+  font: 600 0.78rem/1.3 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  margin-bottom: 1rem;
+}
+[dir="rtl"] .eyebrow { text-transform: none; letter-spacing: 0; font-family: var(--sans); font-size: 0.85rem; }
+.hero .lead {
+  font-size: 1.12rem;
+  color: var(--ink-2);
+  margin-top: 1.2rem;
+  max-width: 38rem;
+}
+.stack-strip {
+  margin-top: 1.5rem;
+  padding: 0.75rem 1rem;
+  background: var(--surface-alt);
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  font: 500 0.82rem/1.55 var(--mono);
+  color: var(--ink-2);
+}
+.hero .meta {
+  margin-top: 1.1rem;
+  font-size: 0.92rem;
+  color: var(--muted);
+}
+
+/* Triage Card */
+.pick {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 1.5rem;
+}
+.pick-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin-bottom: 0.25rem;
+}
+.pick h2 { font-size: 1.15rem; }
+.pick-sub { font-size: 0.88rem; color: var(--muted); margin-bottom: 1rem; }
+.opts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+  border: 0;
+  padding: 0;
+  margin-bottom: 1.15rem;
+}
+.opts label { position: relative; display: flex; }
+.opts input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.opts span {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.88rem;
+  font-weight: 500;
+  line-height: 1.25;
+  min-height: 2.85rem;
+  color: var(--ink);
+  transition: border-color 0.12s, background-color 0.12s;
+}
+.opts input:hover + span { border-color: var(--ink); }
+.opts input:checked + span {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+.res {
+  background: var(--surface);
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  padding: 1rem 1.05rem;
+  min-height: 9.75rem;
+}
+.res b {
+  display: block;
+  font: 600 0.74rem/1.2 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin-bottom: 0.25rem;
+}
+[dir="rtl"] .res b { text-transform: none; letter-spacing: 0; font-family: var(--sans); font-size: 0.82rem; }
+.res p { font-size: 0.92rem; color: var(--ink-2); margin-bottom: 0.85rem; line-height: 1.48; }
+.res p:last-child { margin-bottom: 0; }
+.act {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  align-items: center;
+  margin-top: 1.1rem;
+}
+.act .sim-link { font-size: 0.9rem; font-weight: 500; }
+
+/* Buttons */
+.btn {
+  display: inline-block;
+  background: var(--ink);
+  color: #fff;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.92rem;
+  padding: 0.68rem 1.2rem;
+  border-radius: 6px;
+  border: 1px solid var(--ink);
+  transition: background-color 0.12s, border-color 0.12s;
+}
+.btn:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-accent {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.btn-accent:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
+.btn-ghost {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.btn-ghost:hover { background: var(--surface-alt); border-color: var(--ink); color: var(--ink); }
+
+/* Sections */
+section { padding-block: 4.25rem; }
+.sec-sub { color: var(--muted); margin-top: 0.5rem; max-width: 46rem; }
+
+/* Process */
+.steps {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1.5rem;
+  margin-top: 2rem;
+}
+.steps li {
+  background: var(--surface);
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  padding: 1.4rem;
+}
+.steps h3 { margin-bottom: 0.5rem; font-size: 1.05rem; }
+.steps p { font-size: 0.94rem; color: var(--ink-2); }
+
+/* Public Cases */
+#cases { background: var(--surface); border-block: 1px solid var(--line-soft); }
+.case-list { margin-top: 2rem; display: grid; gap: 1.25rem; }
+article.case {
+  display: grid;
+  grid-template-columns: 1.35fr 0.9fr;
+  gap: 1.25rem 2.5rem;
+  padding: 1.5rem;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--bg);
+  align-items: center;
+}
+.case-tag {
+  display: inline-block;
+  font: 600 0.74rem/1.2 var(--mono);
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  padding: 0.22rem 0.55rem;
+  border-radius: 4px;
+  margin-bottom: 0.6rem;
+}
+article.case h3 { font-size: 1.15rem; margin-bottom: 0.5rem; }
+article.case p { font-size: 0.95rem; color: var(--ink-2); margin-bottom: 0.85rem; }
+article.case a { font-size: 0.9rem; font-weight: 600; text-decoration: none; }
+article.case a:hover { text-decoration: underline; }
+.delta {
+  display: grid;
+  gap: 0.55rem;
+}
+.delta div {
+  padding: 0.7rem 0.95rem;
+  border-radius: 6px;
+  border: 1px solid var(--line-soft);
+}
+.delta dt {
+  font: 600 0.72rem/1.2 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 0.2rem;
+}
+[dir="rtl"] .delta dt { text-transform: none; letter-spacing: 0; font-family: var(--sans); font-size: 0.8rem; }
+.delta dd {
+  margin: 0;
+  font: 700 1.02rem/1.25 var(--mono);
+}
+.delta .b { background: var(--danger-bg); border-color: #fecaca; color: var(--danger-ink); }
+.delta .a { background: var(--ok-bg); border-color: #a7f3d0; color: var(--ok-ink); }
+
+/* Pricing */
+.pricing-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+  margin-top: 2rem;
+  align-items: stretch;
+}
+.plan {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 1.85rem;
+}
+.plan.featured {
+  background: var(--dark);
+  border-color: var(--dark);
+  color: var(--dark-text);
+}
+.plan-label {
+  font: 600 0.76rem/1.2 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  margin-bottom: 0.5rem;
+}
+[dir="rtl"] .plan-label { text-transform: none; letter-spacing: 0; font-family: var(--sans); font-size: 0.85rem; }
+.plan.featured .plan-label { color: #5eead4; }
+.plan h3 { font-size: 1.3rem; }
+.plan.featured h3 { color: #fff; }
+.plan-price {
+  font: 700 2.5rem/1.1 var(--mono);
+  margin-top: 1rem;
+  color: var(--ink);
+}
+.plan.featured .plan-price { color: #fff; }
+.plan-turn {
+  font: 500 0.84rem/1.4 var(--mono);
+  color: var(--muted);
+  margin-top: 0.3rem;
+}
+.plan.featured .plan-turn { color: var(--dark-muted); }
+.plan-desc {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line-soft);
+  font-size: 0.94rem;
+  color: var(--ink-2);
+}
+.plan.featured .plan-desc {
+  border-top-color: var(--dark-line);
+  color: #cbd5e1;
+}
+.plan ul {
+  margin-top: 1.1rem;
+  padding-inline-start: 1.15rem;
+  font-size: 0.93rem;
+  color: var(--ink-2);
+  flex: 1;
+}
+.plan.featured ul { color: #e2e8f0; }
+.plan li { padding-block: 0.32rem; }
+.plan li::marker { color: var(--accent); }
+.plan.featured li::marker { color: #5eead4; }
+.plan .btn { margin-top: 1.5rem; text-align: center; }
+.plan.featured .btn {
+  background: #14b8a6;
+  border-color: #14b8a6;
+  color: #042f2e;
+}
+.plan.featured .btn:hover {
+  background: #2dd4bf;
+  border-color: #2dd4bf;
+  color: #042f2e;
+}
+
+.retainer-bar {
+  margin-top: 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  padding: 1.25rem 1.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+}
+.retainer-bar h3 { font-size: 1rem; margin-bottom: 0.2rem; }
+.retainer-bar p { font-size: 0.92rem; color: var(--ink-2); max-width: 46rem; }
+
+/* FAQ & Engineering Links */
+.two-wrap { background: var(--surface); border-top: 1px solid var(--line-soft); }
+.two {
+  display: grid;
+  grid-template-columns: 1.35fr 0.95fr;
+  gap: 3.5rem;
+  align-items: start;
+}
+details { border-bottom: 1px solid var(--line-soft); }
+details:first-of-type { margin-top: 1.2rem; border-top: 1px solid var(--line-soft); }
+summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.98rem;
+  padding-block: 1rem;
+  color: var(--ink);
+}
+details p {
+  padding-bottom: 1.1rem;
+  font-size: 0.94rem;
+  color: var(--ink-2);
+}
+.eng-box {
+  background: var(--bg);
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  padding: 1.5rem;
+}
+.eng-box h2 { font-size: 1.3rem; }
+.eng-box p { font-size: 0.92rem; color: var(--muted); margin-top: 0.45rem; }
+.eng-box ul { list-style: none; padding: 0; margin-top: 1rem; }
+.eng-box li { border-top: 1px solid var(--line-soft); padding-block: 0.7rem; }
+.eng-box li:first-child { border-top: 0; }
+.eng-box a { font-size: 0.94rem; font-weight: 600; text-decoration: none; }
+.eng-box a:hover { text-decoration: underline; }
+
+/* Footer */
+footer {
+  background: var(--dark);
+  color: var(--dark-text);
+  padding-block: 3.5rem 2.5rem;
+}
+footer h2 { color: #fff; font-size: 1.6rem; }
+.end-sub { color: var(--dark-muted); margin-top: 0.5rem; max-width: 38rem; font-size: 0.98rem; }
+footer .btn {
+  margin-top: 1.35rem;
+  background: #14b8a6;
+  border-color: #14b8a6;
+  color: #042f2e;
+}
+footer .btn:hover { background: #2dd4bf; border-color: #2dd4bf; color: #042f2e; }
+.leg {
+  margin-top: 2.75rem;
+  padding-top: 1.75rem;
+  border-top: 1px solid var(--dark-line);
+  font-size: 0.88rem;
+  color: var(--dark-muted);
+}
+.leg .ln {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin-bottom: 1.1rem;
+}
+.leg a { color: #e2e8f0; text-decoration: none; }
+.leg a:hover { text-decoration: underline; }
+.leg b { color: #fff; display: block; margin-bottom: 0.25rem; font-size: 0.86rem; }
+footer address { font-style: normal; }
+.leg p { white-space: pre-line; }
+
+@media (max-width: 58rem) {
+  .hero, .steps, article.case, .pricing-grid, .two {
+    grid-template-columns: 1fr;
+    gap: 1.75rem;
+  }
+  .hero { padding-block: 2.2rem 2.8rem; }
+  section { padding-block: 3rem; }
+}
+@media (max-width: 28rem) {
+  .opts { grid-template-columns: 1fr; }
+  .pick { padding: 1.15rem; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
 </head>
 <body>
+<header>
+  <div class="w">
+    <a class="brand" href="#">Stefan Beierle</a>
+    <nav>
+      <a data-t="nScope" href="#how">Process</a>
+      <a data-t="nCases" href="#cases">Public Cases</a>
+      <a data-t="nPrice" href="#price">Pricing</a>
+      <a data-t="nFaq" href="#faq">FAQ</a>
+    </nav>
+    <div class="lang" role="group" aria-label="Language">
+      <button data-l="en" lang="en" aria-pressed="true">EN</button>
+      <button data-l="de" lang="de" aria-pressed="false">DE</button>
+      <button data-l="ar" lang="ar" aria-pressed="false">AR</button>
+    </div>
+  </div>
+</header>
 
-  <header>
-    <div class="container nav-inner">
-      <div class="brand">
-        <span class="status-dot"></span>
-        <span>SBEIERLE // GPU-INFERENCE-FORENSICS</span>
+<main>
+  <div class="hero-wrap">
+    <div class="w hero">
+      <div>
+        <div class="eyebrow" data-t="eyebrow">Independent GPU Inference Forensics · Remote · Written Only · No Calls</div>
+        <h1 data-t="h1">Production GPU inference hangs, crashes, or corrupts output. I isolate why.</h1>
+        <p class="lead" data-t="sub">Asynchronous root-cause triage and hardware verification for engineering teams, neoclouds, and AI infrastructure providers running vLLM, SGLang, TensorRT-LLM, or FlashInfer on NVIDIA Hopper/Blackwell and AMD Instinct.</p>
+        <div class="stack-strip" dir="ltr">vLLM · SGLang · TensorRT-LLM · FlashInfer &nbsp;|&nbsp; H100 / H200 · B200 / B300 · SM120 · MI300X / MI355X</div>
+        <p class="meta" data-t="meta">Direct written correspondence with Stefan Beierle (EN / DE / AR). Error logs are clear — no intro calls, no sales pitches, no account managers.</p>
       </div>
-      <div class="nav-right">
-        <a class="nav-link" href="#telemetry" data-i18n="navTelemetry">Telemetry</a>
-        <a class="nav-link" href="#methodology" data-i18n="navMethod">Protocol</a>
-        <a class="nav-link" href="#archive" data-i18n="navArchive">Evidence</a>
-        <a class="nav-link" href="https://github.com/sbeierle" target="_blank" rel="noopener">GitHub</a>
-        <a class="nav-link" href="https://huggingface.co/sbeierle" target="_blank" rel="noopener">Hugging Face</a>
-        <div class="lang-switch" role="group" aria-label="Language switcher">
-          <button class="lang-btn active" data-lang="en">EN</button>
-          <button class="lang-btn" data-lang="de">DE</button>
-          <button class="lang-btn" data-lang="ar">AR</button>
+
+      <div class="pick">
+        <form onsubmit="return false">
+          <div class="pick-head">
+            <h2 data-t="pick" id="ph">Symptom Triage</h2>
+          </div>
+          <p class="pick-sub" data-t="pickSub">Select the closest failure mode to see the first diagnostic check.</p>
+          <fieldset class="opts" aria-labelledby="ph">
+            <label><input type="radio" name="s" value="hang" checked><span data-t="hangN">Deadlock / Hang</span></label>
+            <label><input type="radio" name="s" value="garb"><span data-t="garbN">Silent Output Corruption</span></label>
+            <label><input type="radio" name="s" value="mem"><span data-t="memN">Unexpected OOM</span></label>
+            <label><input type="radio" name="s" value="slow"><span data-t="slowN">Throughput / Latency Drop</span></label>
+            <label><input type="radio" name="s" value="first"><span data-t="firstN">Startup / Graph Failure</span></label>
+            <label><input type="radio" name="s" value="multi"><span data-t="multiN">Multi-GPU / Collective Stall</span></label>
+          </fieldset>
+        </form>
+        <div class="res" aria-live="polite">
+          <b data-t="oft">First diagnostic check</b>
+          <p id="o"></p>
+          <b data-t="need">Useful inputs</b>
+          <p id="n"></p>
+        </div>
+        <div class="act">
+          <a class="btn btn-accent" id="m" href="mailto:stefan.beierle@pm.me" data-t="write">Send incident brief</a>
+          <a class="sim-link" id="c" href="https://github.com/sbeierle/gpu-kernel-forensics/blob/main/audits/flashinfer_10821_lamport_allreduce_race.md" target="_blank" rel="noopener" data-t="sim">View matching public case</a>
         </div>
       </div>
     </div>
-  </header>
+  </div>
 
-  <main class="container">
-    <!-- HERO + 11-LAYER STACK COMPASS -->
-    <section class="hero">
-      <div class="hero-split">
-        <div>
-          <div class="eyebrow" data-i18n="eyebrow">
-            CROSS-LAYER GPU FORENSICS &middot; vLLM &middot; SGLANG &middot; TENSORRT-LLM &middot; FLASHINFER
-          </div>
-          <h1 data-i18n="heroTitle">
-            Root-Cause Forensics for <span class="highlight">Stuck GPU Inference Stacks</span>.
-          </h1>
-          <p class="hero-sub" data-i18n="heroSub">
-            <strong>Protect your core engineers' bandwidth.</strong> I trace vertical failure boundaries across Python/C++ bindings, dispatch gates, KV-cache layouts, and HBM/SMEM limits on NVIDIA Hopper/Blackwell and AMD ROCm &mdash; delivering minimal reproducers and upstream-ready evidence.
-          </p>
-          <div class="hero-cta-row">
-            <a href="#archive" class="btn-primary" data-i18n="ctaArchive">Inspect Verified Evidence &rarr;</a>
-            <a href="#contact" class="btn-secondary" data-i18n="ctaContact">Direct Escalation</a>
-          </div>
-
-          <div class="kpi-grid">
-            <div class="kpi-card">
-              <div class="kpi-val accent">L6 &ndash; L8 / L11</div>
-              <div class="kpi-lbl" data-i18n="kpi1">Core Operating Corridor: Dispatch, Kernel Contracts, Memory &amp; Forensics</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-val cyan">#10784 &middot; #10882 &middot; #23140</div>
-              <div class="kpi-lbl" data-i18n="kpi2">Merged / 4&times;B100-Confirmed / Maintainer-Approved Upstream Tracks</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-val">25+ Cases</div>
-              <div class="kpi-lbl" data-i18n="kpi3">Commit-Pinned Traces &amp; Standalone Diagnostic Harnesses</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-val accent">H200 &middot; B100 &middot; SM120</div>
-              <div class="kpi-lbl" data-i18n="kpi4">Bare-Metal Stress Audits, Hopper/Blackwell &amp; ROCm Scope</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- VISUAL 11-LAYER STACK MAP WITH BARS -->
-        <aside class="compass-panel" aria-label="11-Layer Operating Corridor">
-          <div class="compass-head">
-            <span class="compass-title" data-i18n="compassTitle">11-LAYER STACK COMPASS</span>
-            <span class="compass-badge" data-i18n="compassBadge">VERTICAL TRACE</span>
-          </div>
-
-          <div class="layer-list">
-            <div class="layer-row">
-              <div class="layer-meta">
-                <span class="layer-name" data-i18n="l1Name">L1 &ndash; L3 // App, Agents &amp; API Gateways</span>
-                <span class="layer-tag" data-i18n="l1Tag">SYMPTOM SURFACE</span>
-              </div>
-              <div class="bar-track"><div class="bar-fill dim" data-width="22%"></div></div>
-              <div class="layer-sub" data-i18n="l1Sub">Timeouts, parser collapse, silent token drift &mdash; where failures surface.</div>
-            </div>
-
-            <div class="layer-row">
-              <div class="layer-meta">
-                <span class="layer-name" data-i18n="l2Name">L4 &ndash; L5 // Serving Engine, Graph &amp; Driver</span>
-                <span class="layer-tag" data-i18n="l2Tag">ACTIVE TRIAGE</span>
-              </div>
-              <div class="bar-track"><div class="bar-fill mid" data-width="76%"></div></div>
-              <div class="layer-sub" data-i18n="l2Sub">vLLM, SGLang, TRT-LLM schedulers, CUDA Graph capture/replay, VMM &amp; NVML.</div>
-            </div>
-
-            <div class="layer-row core">
-              <div class="layer-meta">
-                <span class="layer-name" data-i18n="l3Name">L6 &ndash; L8 // Dispatch, Kernel Contracts &amp; HBM</span>
-                <span class="layer-tag" data-i18n="l3Tag">PRIMARY FOCUS (100%)</span>
-              </div>
-              <div class="bar-track"><div class="bar-fill core" data-width="100%"></div></div>
-              <div class="layer-sub" data-i18n="l3Sub">Python/C++ ABI bindings, SM90/SM100/SM120 gating, SMEM cliffs, TMA/TMEM &amp; KV layouts.</div>
-            </div>
-
-            <div class="layer-row">
-              <div class="layer-meta">
-                <span class="layer-name" data-i18n="l4Name">L9 &ndash; L10 // Interconnect &amp; Multi-GPU Fabric</span>
-                <span class="layer-tag" data-i18n="l4Tag">MULTI-GPU SYNC</span>
-              </div>
-              <div class="bar-track"><div class="bar-fill amber" data-width="64%"></div></div>
-              <div class="layer-sub" data-i18n="l4Sub">NVLink / MNNVL AllReduce crossovers, Lamport polling deadlocks &amp; NVSHMEM UID sync.</div>
-            </div>
-
-            <div class="layer-row forensic">
-              <div class="layer-meta">
-                <span class="layer-name" data-i18n="l5Name">L11 // Cross-Layer Forensics &amp; Proof</span>
-                <span class="layer-tag" data-i18n="l5Tag">DELIVERABLE</span>
-              </div>
-              <div class="bar-track"><div class="bar-fill mid" data-width="94%"></div></div>
-              <div class="layer-sub" data-i18n="l5Sub">Minimal reproducers, commit-pinned root-cause dossiers &amp; deterministic test harnesses.</div>
-            </div>
-          </div>
-
-          <div class="compass-foot" data-i18n="compassFoot">
-            BOUNDARY: Diagnostic isolation &amp; verified patches &mdash; no greenfield PTX/SASS kernel authoring.
-          </div>
-        </aside>
-      </div>
-    </section>
-
-    <!-- MEASURED TELEMETRY BARS -->
-    <section id="telemetry">
-      <div class="section-header">
-        <div>
-          <div class="section-kicker" data-i18n="telKicker">MEASURED SIGNAL OVER SLIDES</div>
-          <h2 data-i18n="telTitle">Verified Before / After Telemetry</h2>
-        </div>
-      </div>
-
-      <div class="bench-grid">
-        <div class="bench-card">
-          <div class="bench-top">
-            <span class="bench-kicker">NVIDIA H200 SXM &middot; vLLM</span>
-            <span class="badge badge-hw">HARDWARE AUDIT</span>
-          </div>
-          <div class="bench-title" data-i18n="b1Title">Kolibri-1 (78B MoE) &mdash; Parser &amp; GPU Overhead</div>
-          <div class="meter-row">
-            <div class="meter-labels">
-              <span data-i18n="b1m1">Parser Compliance (Before &rarr; After)</span>
-              <strong>0.0% &rarr; 99.98%</strong>
-            </div>
-            <div class="bar-track"><div class="bar-fill core" data-width="99.98%"></div></div>
-          </div>
-          <div class="meter-row">
-            <div class="meter-labels">
-              <span data-i18n="b1m2">GPU Time Overhead Reduction</span>
-              <strong>&minus;71.0%</strong>
-            </div>
-            <div class="bar-track"><div class="bar-fill mid" data-width="71%"></div></div>
-          </div>
-          <p class="bench-note" data-i18n="b1Note">11,892 SHA-256 sealed requests; also exposed 39% vs. 86% contradiction resilience gap.</p>
-        </div>
-
-        <div class="bench-card">
-          <div class="bench-top">
-            <span class="bench-kicker">4&times; NVIDIA B100 &middot; FLASHINFER</span>
-            <span class="badge badge-verified">CONFIRMED &middot; #10882</span>
-          </div>
-          <div class="bench-title" data-i18n="b2Title">MoE AllReduce Lamport Deadlock (#10821)</div>
-          <div class="meter-row">
-            <div class="meter-labels">
-              <span data-i18n="b2m1">v0.7.8rc3 Baseline (7/7 Hangs)</span>
-              <strong>0 / 7 PASS</strong>
-            </div>
-            <div class="bar-track"><div class="bar-fill rose" data-width="100%"></div></div>
-          </div>
-          <div class="meter-row">
-            <div class="meter-labels">
-              <span data-i18n="b2m2">Post-Fix Finalize Suite (~15s warm)</span>
-              <strong>32 / 32 PASS</strong>
-            </div>
-            <div class="bar-track"><div class="bar-fill core" data-width="100%"></div></div>
-          </div>
-          <p class="bench-note" data-i18n="b2Note">Root-cause pointer to comm.data_bufs[params.rank] poll (#6630) confirmed on 4&times; B100 and merged via #10882.</p>
-        </div>
-
-        <div class="bench-card">
-          <div class="bench-top">
-            <span class="bench-kicker">TOKENIZER &amp; KV-CACHE ECONOMICS</span>
-            <span class="badge badge-hw">DETERMINISTIC</span>
-          </div>
-          <div class="bench-title" data-i18n="b3Title">Arabic Sovereign Reliability: Jais-3 vs. Qwen</div>
-          <div class="meter-row">
-            <div class="meter-labels">
-              <span data-i18n="b3m1">Baseline Tokenizer Footprint</span>
-              <strong>1.00&times;</strong>
-            </div>
-            <div class="bar-track"><div class="bar-fill amber" data-width="54%"></div></div>
-          </div>
-          <div class="meter-row">
-            <div class="meter-labels">
-              <span data-i18n="b3m2">Measured Token / KV Efficiency Gain</span>
-              <strong>1.85&times;</strong>
-            </div>
-            <div class="bar-track"><div class="bar-fill mid" data-width="100%"></div></div>
-          </div>
-          <p class="bench-note" data-i18n="b3Note">Zero-ambiguity fractional ground truth (&#x2BF;Ilm al-Far&#x101;&#x2BE;i&#x1E0D;) paired with direct KV-cache memory impact.</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- TRANSPARENCY & VERIFICATION -->
-    <section id="methodology">
-      <div class="section-header">
-        <div>
-          <div class="section-kicker" data-i18n="methKicker">NO BLACK-BOX CLAIMS</div>
-          <h2 data-i18n="methTitle">Transparency &amp; Verification Protocol</h2>
-        </div>
-      </div>
-
-      <div class="transparency-box">
-        <p style="font-size: 0.96rem; color: var(--text);" data-i18n="methLead">
-          Credibility in GPU systems comes from stating upfront how findings are produced &mdash; and drawing a hard line between static code-path proof and hardware telemetry.
-        </p>
-
-        <div class="transparency-grid">
-          <div class="rule-item">
-            <span class="rule-tag" data-i18n="r1Tag">LLM-ASSISTED TRAVERSAL</span>
-            <p data-i18n="r1Text">
-              <strong>Modern tooling, human accountability:</strong> I use LLM-assisted analysis to accelerate large-scale C++/CUDA/Python code traversal, log correlation, and hypothesis narrowing &mdash; never as an unreviewed autopilot.
-            </p>
-          </div>
-          <div class="rule-item">
-            <span class="rule-tag" data-i18n="r2Tag">100% VERIFIED OUTPUT ONLY</span>
-            <p data-i18n="r2Text">
-              <strong>Zero unverified claims:</strong> Every thesis, code snippet, and diagnostic harness that leaves my desk is checked against the exact source commit, executable reproducer, or deterministic telemetry run.
-            </p>
-          </div>
-          <div class="rule-item">
-            <span class="rule-tag warn" data-i18n="r3Tag">EXPLICIT PROOF LABELS</span>
-            <p data-i18n="r3Text">
-              <strong>Static vs. Hardware truth:</strong> Every dossier explicitly marks its proof level &mdash; <em>Hardware-Confirmed</em> (H200/B100/Blackwell/ROCm) vs. <em>Static Code-Path Verified</em> (exact commit SHA, file &amp; line).
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- CASE ARCHIVE -->
-    <section id="archive">
-      <div class="section-header">
-        <div>
-          <div class="section-kicker" data-i18n="archKicker">PUBLIC EVIDENCE ARCHIVE</div>
-          <h2 data-i18n="archTitle">Upstream Fixes, Forensic Cases &amp; Hardware Audits</h2>
-        </div>
-      </div>
-
-      <div class="controls">
-        <div class="filter-group" id="filterGroup">
-          <button class="filter-btn active" data-filter="all" data-i18n="fAll">All</button>
-          <button class="filter-btn" data-filter="upstream" data-i18n="fUpstream">Upstream Verified</button>
-          <button class="filter-btn" data-filter="runtime">Runtime &amp; Kernels</button>
-          <button class="filter-btn" data-filter="vllm">vLLM</button>
-          <button class="filter-btn" data-filter="sglang">SGLang</button>
-          <button class="filter-btn" data-filter="trt">TRT-LLM / FlashInfer</button>
-          <button class="filter-btn" data-filter="audit" data-i18n="fAudit">Hardware Audits</button>
-        </div>
-        <input type="search" id="searchInput" class="search-input" placeholder="Filter by GPU, engine, issue #..." aria-label="Search cases" />
-      </div>
-
-      <div class="case-grid" id="caseGrid"></div>
-    </section>
-  </main>
-
-  <footer id="contact">
-    <div class="container footer-grid">
-      <div class="footer-main">
-        <h3 data-i18n="footerTitle">Need a Stuck Failure Isolated Without Blocking Your Core Team?</h3>
-        <p data-i18n="footerDesc">
-          Direct, async, remote, NDA-ready. Send the failing stack trace, commit SHA, and hardware profile. If it sits inside my L4&ndash;L10 corridor, you get a clean scope and verified telemetry &mdash; no sales theater.
-        </p>
-      </div>
-      <div class="footer-links">
-        <a href="mailto:stefan.beierle@pm.me">stefan.beierle@pm.me</a>
-        <a href="https://github.com/sbeierle/gpu-kernel-forensics" target="_blank" rel="noopener">github.com/sbeierle/gpu-kernel-forensics</a>
-        <a href="https://github.com/sbeierle/inference-fail-lab" target="_blank" rel="noopener">github.com/sbeierle/inference-fail-lab</a>
-        <a href="https://huggingface.co/sbeierle" target="_blank" rel="noopener">huggingface.co/sbeierle</a>
-        <a href="https://orcid.org/0009-0005-8512-3839" target="_blank" rel="noopener">ORCID: 0009-0005-8512-3839</a>
-      </div>
+  <section id="how">
+    <div class="w">
+      <h2 data-t="howH">How it works — zero calls, straight to the signal</h2>
+      <p class="sec-sub" data-t="howSub"></p>
+      <ol class="steps">
+        <li><h3 data-t="s1h">1. Send log &amp; setup</h3><p data-t="s1"></p></li>
+        <li><h3 data-t="s2h">2. Free written Go / No-Go</h3><p data-t="s2"></p></li>
+        <li><h3 data-t="s3h">3. Actionable narrowing &amp; decision</h3><p data-t="s3"></p></li>
+      </ol>
     </div>
-  </footer>
+  </section>
 
-  <script>
-    const CASES = [
-      {
-        id: "UPSTREAM // FI-10784",
-        categories: ["upstream", "runtime", "trt"],
-        badgeType: "badge-verified",
-        badge: { en: "MERGED UPSTREAM", de: "UPSTREAM GEMERGT", ar: "مدمج في المصدر" },
-        title: {
-          en: "FlashInfer #10784 — Merged Upstream Kernel / Binding Fix",
-          de: "FlashInfer #10784 — Gemergter Upstream-Fix",
-          ar: "FlashInfer #10784 — إصلاح مدمج في المستودع الرئيسي"
-        },
-        impact: {
-          en: "Isolated contract mismatch and delivered a minimal, upstream-merged fix in flashinfer-ai/flashinfer.",
-          de: "Schnittstellen-Vertragsbruch isoliert und als minimalen, offiziell gemergten Fix in flashinfer-ai/flashinfer eingebracht.",
-          ar: "عزل خلل في العقد البرمجي وتقديم إصلاح مصغر تم دمجه رسمياً في flashinfer-ai/flashinfer."
-        },
-        metrics: "flashinfer-ai/flashinfer#10784 | Status: Merged",
-        tags: ["FlashInfer", "Merged", "L6-L8"],
-        url: "https://github.com/flashinfer-ai/flashinfer/pull/10784"
-      },
-      {
-        id: "UPSTREAM // FI-10821",
-        categories: ["upstream", "runtime", "trt"],
-        badgeType: "badge-verified",
-        badge: { en: "4x B100 CONFIRMED", de: "4x B100 BESTÄTIGT", ar: "مؤكد على 4x B100" },
-        title: {
-          en: "FlashInfer #10821 -> #10882 — MoE AllReduce Lamport Deadlock",
-          de: "FlashInfer #10821 -> #10882 — MoE-AllReduce Lamport-Deadlock",
-          ar: "FlashInfer #10821 -> #10882 — توقف Lamport في MoE AllReduce"
-        },
-        impact: {
-          en: "Pinpointed comm.data_bufs[params.rank] poll (#6630) in moefinalize_allreduce_fusion_kernel_oneshot_lamport; confirmed on 4x B100 (7/7 hangs -> 32/32 pass in ~15s warm) and merged via #10882.",
-          de: "Ursache im comm.data_bufs[params.rank]-Poll (#6630) des One-Shot-Lamport-Finalize-Kernels identifiziert; auf 4x B100 bestätigt (7/7 Hänger -> 32/32 Tests grün in ~15 s warm) und per #10882 gemergt.",
-          ar: "تحديد السبب الجذري في فحص comm.data_bufs[params.rank] وتأكيده على 4x B100 (من 7/7 تجمدات إلى 32/32 نجاحاً خلال 15 ثانية) ودمجه عبر #10882."
-        },
-        metrics: "flashinfer-ai/flashinfer#10821 -> #10882 | 4x B100 Verified",
-        tags: ["FlashInfer", "Blackwell", "AllReduce"],
-        url: "https://github.com/flashinfer-ai/flashinfer/issues/10821"
-      },
-      {
-        id: "UPSTREAM // TRT-23140",
-        categories: ["upstream", "runtime", "trt"],
-        badgeType: "badge-verified",
-        badge: { en: "MAINTAINER APPROVED", de: "MAINTAINER APPROVED", ar: "معتمد من المطورين" },
-        title: {
-          en: "TensorRT-LLM #23140 — Maintainer-Approved Upstream PR",
-          de: "TensorRT-LLM #23140 — Vom Maintainer freigegebener Upstream-PR",
-          ar: "TensorRT-LLM #23140 — طلب دمج معتمد من مشرفي المشروع"
-        },
-        impact: {
-          en: "Root-cause isolation and targeted fix in NVIDIA/TensorRT-LLM reviewed and approved by upstream maintainers.",
-          de: "Ursachen-Isolierung und gezielter Fix in NVIDIA/TensorRT-LLM, geprüft und vom Maintainer-Team freigegeben.",
-          ar: "عزل السبب الجذري وتقديم إصلاح دقيق في NVIDIA/TensorRT-LLM تمت مراجعته واعتماده من مشرفي المشروع."
-        },
-        metrics: "NVIDIA/TensorRT-LLM#23140 | Status: Approved",
-        tags: ["TensorRT-LLM", "Approved", "CUDA"],
-        url: "https://github.com/NVIDIA/TensorRT-LLM/pull/23140"
-      },
-      {
-        id: "CASE // SGLANG-57431",
-        categories: ["upstream", "runtime", "sglang"],
-        badgeType: "badge-upstream",
-        badge: { en: "CODE-PATH VERIFIED", de: "CODEPFAD VERIFIZIERT", ar: "موثق عبر الكود" },
-        title: {
-          en: "SGLang #57431 — DeepSeek-V4 SM90 (H200) KVLayout.V4 BF16 RoPE Tail",
-          de: "SGLang #57431 — DeepSeek-V4 SM90 (H200) KVLayout.V4 BF16 RoPE-Tail",
-          ar: "SGLang #57431 — تحليل تخطيط الذاكرة KVLayout.V4 على H200"
-        },
-        impact: {
-          en: "Isolated exact SM90 vs SM100 gating in deepseek_v4_memory_pool.py & main_norm_rope.cuh explaining unrounded BF16 RoPE tail on warp 7 and proving no H200 flag preserves V4.1 G32 semantics.",
-          de: "Exaktes SM90- vs. SM100-Gating in deepseek_v4_memory_pool.py & main_norm_rope.cuh isoliert: erklärt ungerundeten BF16-RoPE-Tail auf Warp 7 und beweist fehlenden SM90-Flag für V4.1 G32.",
-          ar: "عزل دقيق لبوابات SM90 مقابل SM100 في الكود المصدري لتفسير سلوك BF16 RoPE على Warp 7 وإثبات عدم وجود خيار مدعوم لـ V4.1 على H200."
-        },
-        metrics: "sgl-project/sglang#57431 | Commit 1338c00c | Static Trace",
-        tags: ["SGLang", "H200", "DeepSeek-V4"],
-        url: "https://github.com/sgl-project/sglang/issues/57431"
-      },
-      {
-        id: "ARCHIVE // FORENSICS",
-        categories: ["runtime", "vllm", "sglang", "trt"],
-        badgeType: "badge-verified",
-        badge: { en: "25+ CASES", de: "25+ FÄLLE", ar: "+25 حالة" },
-        title: {
-          en: "GPU Kernel & Runtime Forensics Registry",
-          de: "GPU Kernel & Runtime Forensics Archiv",
-          ar: "أرشيف التحليل الجنائي لنوى وبيئات تشغيل GPU"
-        },
-        impact: {
-          en: "Cross-layer root-cause dossiers and standalone diagnostic harnesses covering CUDA Graph breaks, VMM OOMs, SMEM cliffs (sm_100/sm_120), strided-view ABI drift, and backend dispatch mismatches.",
-          de: "Ebenenübergreifende Fehlerakten und eigenständige Diagnose-Harnesses: CUDA-Graph-Brüche, VMM-OOMs, SMEM-Kanten (sm_100/sm_120), Strided-View-ABI-Drift und Backend-Dispatch-Fehler.",
-          ar: "ملفات تتبع الأسباب الجذرية وأدوات تشخيص مستقلة لأعطال CUDA Graphs ونفاد VMM وحدود SMEM وأخطاء التوجيه الخلفي."
-        },
-        metrics: "vLLM · SGLang · TRT-LLM · FlashInfer | Hopper / Blackwell / ROCm",
-        tags: ["CUDA/ROCm", "Root-Cause", "Harnesses"],
-        url: "https://github.com/sbeierle/gpu-kernel-forensics"
-      },
-      {
-        id: "ARCHIVE // FAIL-LAB",
-        categories: ["runtime", "vllm", "sglang", "trt"],
-        badgeType: "badge-verified",
-        badge: { en: "REPRO LAB", de: "REPRO-LABOR", ar: "مختبر إعادة الإنتاج" },
-        title: {
-          en: "Inference Fail Lab — Edge-Case & Invariant Reproducers",
-          de: "Inference Fail Lab — Edge-Case- & Invarianten-Reproducer",
-          ar: "مختبر أعطال الاستدلال — اختبارات الحالات الحدية"
-        },
-        impact: {
-          en: "Minimal, deterministic reproducer suite exposing silent mutates_args drops (#10455/#10489), mbarrier.init hazards, ROCm FP8 padding bugs, and allocator boundary invariants.",
-          de: "Minimale, deterministische Reproducer-Suite für stilles mutates_args-Verwerfen (#10455/#10489), mbarrier.init-Gefahren, ROCm-FP8-Padding-Fehler und Allocator-Invarianten.",
-          ar: "مجموعة اختبارات حتمية مصغرة لكشف الأخطاء الصامتة في mutates_args ومخاطر mbarrier.init وأعطال ROCm FP8."
-        },
-        metrics: "Commit-Pinned Repros | CPU & GPU Harnesses | Zero Fluff",
-        tags: ["vLLM", "SGLang", "FlashInfer"],
-        url: "https://github.com/sbeierle/inference-fail-lab"
-      },
-      {
-        id: "AUDIT // H200 SXM",
-        categories: ["audit", "vllm"],
-        badgeType: "badge-hw",
-        badge: { en: "H200 HARDWARE AUDIT", de: "H200 HARDWARE-AUDIT", ar: "تدقيق عتاد H200" },
-        title: {
-          en: "Kolibri-1 (78B MoE) H200 SXM Forensic & NIS-2 Audit",
-          de: "Kolibri-1 (78B MoE) H200 SXM Forensik- & NIS-2-Audit",
-          ar: "التدقيق الجنائي لنموذج Kolibri-1 على H200 SXM"
-        },
-        impact: {
-          en: "Resolved 0.0% parser failure to 99.98% compliance with -71% GPU time overhead; stress-tested 11,892 sovereign requests exposing 39% contradiction handling vs. 86% baseline.",
-          de: "0,0-%-Parser-Totalausfall auf 99,98 % Compliance bei -71 % GPU-Zeit behoben; 11.892 Stresstest-Anfragen deckten 39 % vs. 86 % Widerspruchs-Stabilität auf.",
-          ar: "إصلاح عطل المحلل من 0% إلى 99.98% مع خفض وقت GPU بنسبة 71% واختبار 11,892 طلباً لكشف فجوة الصمود عند التناقضات."
-        },
-        metrics: "NVIDIA H200 SXM · vLLM | 11,892 Requests | SHA-256 Sealed",
-        tags: ["H200", "vLLM", "NIS-2"],
-        url: "https://github.com/sbeierle/kolibri1-praxistest"
-      },
-      {
-        id: "AUDIT // BLACKWELL",
-        categories: ["audit", "vllm"],
-        badgeType: "badge-hw",
-        badge: { en: "BLACKWELL MIG", de: "BLACKWELL MIG", ar: "عتاد BLACKWELL" },
-        title: {
-          en: "Falcon3-7B Blackwell MIG Slice & Containment Audit",
-          de: "Falcon3-7B Blackwell MIG-Slice & Containment-Audit",
-          ar: "تدقيق Falcon3-7B على شريحة Blackwell MIG"
-        },
-        impact: {
-          en: "Measured real throughput curves, Arabizi BPE token fragmentation, and deterministic rule-based containment on a single NVIDIA Blackwell MIG slice under UAE statutory frameworks.",
-          de: "Reale Durchsatzkurven, Arabizi-BPE-Token-Fragmentierung und deterministischer Containment-Prototyp auf einem NVIDIA Blackwell MIG-Slice unter UAE-Vorgaben.",
-          ar: "قياس منحنيات الإنتاجية الحقيقية وتجزئة رموز العربية والاحتواء الحتمي على شريحة NVIDIA Blackwell MIG."
-        },
-        metrics: "NVIDIA Blackwell MIG · vLLM | Throughput & Containment",
-        tags: ["Blackwell", "UAE", "Sovereign"],
-        url: "https://github.com/sbeierle/falcon3-uae-audit"
-      },
-      {
-        id: "AUDIT // ARABIC",
-        categories: ["audit"],
-        badgeType: "badge-hw",
-        badge: { en: "DETERMINISTIC BENCH", de: "DETERMINISTISCH", ar: "قياس حتمي" },
-        title: {
-          en: "Arabic LLM Reliability: Jais-3 vs. Qwen (Faraid & KV Economics)",
-          de: "Arabische LLM-Zuverlässigkeit: Jais-3 vs. Qwen (Faraid & KV-Ökonomie)",
-          ar: "موثوقية النماذج العربية: Jais-3 مقابل Qwen (المواريث واقتصاد الذاكرة)"
-        },
-        impact: {
-          en: "Zero-ambiguity fractional math audit using classical Islamic inheritance law (Ilm al-Faraid), scriptural citation traps, and KV-cache / tokenizer economics (1.85x token efficiency).",
-          de: "Eindeutige Bruchrechnungs-Prüfung anhand klassischen Erbrechts (Ilm al-Faraid), Zitationsfallen und KV-Cache-/Tokenizer-Ökonomie (1,85x Token-Effizienz).",
-          ar: "اختبار رياضي حتمي بلا رمادية باستخدام علم الفرائض وفخاخ الاستشهاد واقتصاد الذاكرة والرموز (كفاءة 1.85 ضعف)."
-        },
-        metrics: "Jais-3 vs. Qwen | Deterministic Ground Truth | 1.85x KV Efficiency",
-        tags: ["Arabic LLMs", "Tokenizer", "Sovereign"],
-        url: "https://github.com/sbeierle/arabic-llm-faraid"
-      },
-      {
-        id: "RUNTIME // REWIND",
-        categories: ["runtime", "audit"],
-        badgeType: "badge-verified",
-        badge: { en: "STATE FORKING", de: "STATE-FORKING", ar: "تفريع الحالة" },
-        title: {
-          en: "Probe-Sentinel — 4-Branch Counterfactual KV-Cache Rewind",
-          de: "Probe-Sentinel — 4-Branch Counterfactual KV-Cache Rewind",
-          ar: "Probe-Sentinel — التراجع الحتمي لذاكرة KV-Cache"
-        },
-        impact: {
-          en: "Probe-based runtime monitoring and bit-identical counterfactual state-forking (CRN + CUSUM drift triggers) to catch reward hacking and mode collapse before tokens derail.",
-          de: "Probe-basiertes Laufzeit-Monitoring und bit-identisches Counterfactual State-Forking (CRN + CUSUM-Trigger) gegen Reward Hacking und Mode Collapse vor dem Token-Ausbruch.",
-          ar: "مراقبة وقت التشغيل وتفريع الحالة العكسي المتطابق بالبت لكشف الانحراف والانهيار قبل توليد الرموز الخاطئة."
-        },
-        metrics: "4-Branch CRN · CUSUM Trigger · Runtime Control",
-        tags: ["KV-Cache", "Monitoring", "ROCm/CUDA"],
-        url: "https://github.com/sbeierle/probe-sentinel"
-      }
-    ];
-
-    const I18N = {
-      en: {
-        dir: "ltr",
-        navTelemetry: "Telemetry",
-        navMethod: "Protocol",
-        navArchive: "Evidence",
-        eyebrow: "CROSS-LAYER GPU FORENSICS &middot; vLLM &middot; SGLANG &middot; TENSORRT-LLM &middot; FLASHINFER",
-        heroTitle: 'Root-Cause Forensics for <span class="highlight">Stuck GPU Inference Stacks</span>.',
-        heroSub: "<strong>Protect your core engineers' bandwidth.</strong> I trace vertical failure boundaries across Python/C++ bindings, dispatch gates, KV-cache layouts, and HBM/SMEM limits on NVIDIA Hopper/Blackwell and AMD ROCm &mdash; delivering minimal reproducers and upstream-ready evidence.",
-        ctaArchive: "Inspect Verified Evidence &rarr;",
-        ctaContact: "Direct Escalation",
-        kpi1: "Core Operating Corridor: Dispatch, Kernel Contracts, Memory &amp; Forensics",
-        kpi2: "Merged / 4&times;B100-Confirmed / Maintainer-Approved Upstream Tracks",
-        kpi3: "Commit-Pinned Traces &amp; Standalone Diagnostic Harnesses",
-        kpi4: "Bare-Metal Stress Audits, Hopper/Blackwell &amp; ROCm Scope",
-        compassTitle: "11-LAYER STACK COMPASS",
-        compassBadge: "VERTICAL TRACE",
-        l1Name: "L1 &ndash; L3 // App, Agents &amp; API Gateways",
-        l1Tag: "SYMPTOM SURFACE",
-        l1Sub: "Timeouts, parser collapse, silent token drift &mdash; where failures surface.",
-        l2Name: "L4 &ndash; L5 // Serving Engine, Graph &amp; Driver",
-        l2Tag: "ACTIVE TRIAGE",
-        l2Sub: "vLLM, SGLang, TRT-LLM schedulers, CUDA Graph capture/replay, VMM &amp; NVML.",
-        l3Name: "L6 &ndash; L8 // Dispatch, Kernel Contracts &amp; HBM",
-        l3Tag: "PRIMARY FOCUS (100%)",
-        l3Sub: "Python/C++ ABI bindings, SM90/SM100/SM120 gating, SMEM cliffs, TMA/TMEM &amp; KV layouts.",
-        l4Name: "L9 &ndash; L10 // Interconnect &amp; Multi-GPU Fabric",
-        l4Tag: "MULTI-GPU SYNC",
-        l4Sub: "NVLink / MNNVL AllReduce crossovers, Lamport polling deadlocks &amp; NVSHMEM UID sync.",
-        l5Name: "L11 // Cross-Layer Forensics &amp; Proof",
-        l5Tag: "DELIVERABLE",
-        l5Sub: "Minimal reproducers, commit-pinned root-cause dossiers &amp; deterministic test harnesses.",
-        compassFoot: "BOUNDARY: Diagnostic isolation &amp; verified patches &mdash; no greenfield PTX/SASS kernel authoring.",
-        telKicker: "MEASURED SIGNAL OVER SLIDES",
-        telTitle: "Verified Before / After Telemetry",
-        b1Title: "Kolibri-1 (78B MoE) &mdash; Parser &amp; GPU Overhead",
-        b1m1: "Parser Compliance (Before &rarr; After)",
-        b1m2: "GPU Time Overhead Reduction",
-        b1Note: "11,892 SHA-256 sealed requests; also exposed 39% vs. 86% contradiction resilience gap.",
-        b2Title: "MoE AllReduce Lamport Deadlock (#10821)",
-        b2m1: "v0.7.8rc3 Baseline (7/7 Hangs)",
-        b2m2: "Post-Fix Finalize Suite (~15s warm)",
-        b2Note: "Root-cause pointer to comm.data_bufs[params.rank] poll (#6630) confirmed on 4&times; B100 and merged via #10882.",
-        b3Title: "Arabic Sovereign Reliability: Jais-3 vs. Qwen",
-        b3m1: "Baseline Tokenizer Footprint",
-        b3m2: "Measured Token / KV Efficiency Gain",
-        b3Note: "Zero-ambiguity fractional ground truth (Ilm al-Faraid) paired with direct KV-cache memory impact.",
-        methKicker: "NO BLACK-BOX CLAIMS",
-        methTitle: "Transparency &amp; Verification Protocol",
-        methLead: "Credibility in GPU systems comes from stating upfront how findings are produced &mdash; and drawing a hard line between static code-path proof and hardware telemetry.",
-        r1Tag: "LLM-ASSISTED TRAVERSAL",
-        r1Text: "<strong>Modern tooling, human accountability:</strong> I use LLM-assisted analysis to accelerate large-scale C++/CUDA/Python code traversal, log correlation, and hypothesis narrowing &mdash; never as an unreviewed autopilot.",
-        r2Tag: "100% VERIFIED OUTPUT ONLY",
-        r2Text: "<strong>Zero unverified claims:</strong> Every thesis, code snippet, and diagnostic harness that leaves my desk is checked against the exact source commit, executable reproducer, or deterministic telemetry run.",
-        r3Tag: "EXPLICIT PROOF LABELS",
-        r3Text: "<strong>Static vs. Hardware truth:</strong> Every dossier explicitly marks its proof level &mdash; <em>Hardware-Confirmed</em> (H200/B100/Blackwell/ROCm) vs. <em>Static Code-Path Verified</em> (exact commit SHA, file &amp; line).",
-        archKicker: "PUBLIC EVIDENCE ARCHIVE",
-        archTitle: "Upstream Fixes, Forensic Cases &amp; Hardware Audits",
-        fAll: "All",
-        fUpstream: "Upstream Verified",
-        fAudit: "Hardware Audits",
-        searchPlaceholder: "Filter by GPU, engine, issue #...",
-        viewRepo: "Inspect Evidence &rarr;",
-        emptyState: "No matching forensic cases found.",
-        footerTitle: "Need a Stuck Failure Isolated Without Blocking Your Core Team?",
-        footerDesc: "Direct, async, remote, NDA-ready. Send the failing stack trace, commit SHA, and hardware profile. If it sits inside my L4&ndash;L10 corridor, you get a clean scope and verified telemetry &mdash; no sales theater."
-      },
-      de: {
-        dir: "ltr",
-        navTelemetry: "Telemetrie",
-        navMethod: "Protokoll",
-        navArchive: "Belege",
-        eyebrow: "SCHICHTÜBERGREIFENDE GPU-FORENSIK &middot; vLLM &middot; SGLANG &middot; TENSORRT-LLM &middot; FLASHINFER",
-        heroTitle: 'Ursachen-Forensik für <span class="highlight">festgefahrene GPU-Inferenz-Stacks</span>.',
-        heroSub: "<strong>Schonen Sie die Bandbreite Ihrer Kern-Ingenieure.</strong> Ich verfolge vertikale Bruchstellen quer durch Python/C++-Bindings, Dispatch-Weichen, KV-Cache-Layouts und HBM-/SMEM-Grenzen auf NVIDIA Hopper/Blackwell und AMD ROCm &mdash; bis zum minimalen Reproducer und Upstream-Nachweis.",
-        ctaArchive: "Verifizierte Belege ansehen &rarr;",
-        ctaContact: "Direkt eskalieren",
-        kpi1: "Kernkorridor: Dispatch, Kernel-Verträge, Speicher &amp; Forensik",
-        kpi2: "Gemergte / auf 4&times;B100 bestätigte / freigegebene Upstream-Spuren",
-        kpi3: "Commit-gepinnte Analysen &amp; eigenständige Diagnose-Harnesses",
-        kpi4: "Bare-Metal-Stresstests auf Hopper, Blackwell &amp; ROCm",
-        compassTitle: "11-EBENEN-STACK-KOMPASS",
-        compassBadge: "VERTIKALER TRACE",
-        l1Name: "L1 &ndash; L3 // App, Agenten &amp; API-Gateways",
-        l1Tag: "SYMPTOM-OBERFLÄCHE",
-        l1Sub: "Timeouts, Parser-Ausfälle, stiller Token-Drift &mdash; hier wird der Fehler erst sichtbar.",
-        l2Name: "L4 &ndash; L5 // Serving-Engine, Graph &amp; Treiber",
-        l2Tag: "AKTIVE TRIAGE",
-        l2Sub: "vLLM-, SGLang-, TRT-LLM-Scheduler, CUDA-Graph-Capture/Replay, VMM &amp; NVML.",
-        l3Name: "L6 &ndash; L8 // Dispatch, Kernel-Verträge &amp; HBM",
-        l3Tag: "HAUPTFOKUS (100%)",
-        l3Sub: "Python/C++-ABI-Bindings, SM90/SM100/SM120-Gating, SMEM-Kanten, TMA/TMEM &amp; KV-Layouts.",
-        l4Name: "L9 &ndash; L10 // Interconnect &amp; Multi-GPU-Fabric",
-        l4Tag: "MULTI-GPU-SYNC",
-        l4Sub: "NVLink-/MNNVL-AllReduce-Weichen, Lamport-Deadlocks &amp; NVSHMEM-UID-Sync.",
-        l5Name: "L11 // Grenzflächen-Forensik &amp; Nachweis",
-        l5Tag: "ERGEBNIS",
-        l5Sub: "Minimale Reproducer, Commit-gepinnte Fehlerakten &amp; deterministische Test-Harnesses.",
-        compassFoot: "KLARE GRENZE: Diagnose-Isolierung &amp; verifizierte Patches &mdash; keine eigene PTX/SASS-Kernel-Entwicklung.",
-        telKicker: "MESSWERTE STATT FOLIEN",
-        telTitle: "Verifizierte Vorher-/Nachher-Telemetrie",
-        b1Title: "Kolibri-1 (78B MoE) &mdash; Parser &amp; GPU-Overhead",
-        b1m1: "Parser-Compliance (Vorher &rarr; Nachher)",
-        b1m2: "Reduktion GPU-Zeit-Overhead",
-        b1Note: "11.892 SHA-256-versiegelte Anfragen; deckte zusätzlich 39 % vs. 86 % Widerspruchs-Stabilität auf.",
-        b2Title: "MoE-AllReduce Lamport-Deadlock (#10821)",
-        b2m1: "v0.7.8rc3 Baseline (7/7 Hänger)",
-        b2m2: "Nach Fix: Finalize-Suite (~15 s warm)",
-        b2Note: "Ursachen-Hinweis auf comm.data_bufs[params.rank]-Poll (#6630) auf 4&times; B100 bestätigt und per #10882 gemergt.",
-        b3Title: "Arabische Souveränitäts-Prüfung: Jais-3 vs. Qwen",
-        b3m1: "Basis-Tokenizer-Verbrauch",
-        b3m2: "Gemessene Token-/KV-Effizienz",
-        b3Note: "Eindeutige Bruchrechnungs-Referenz (Ilm al-Faraid) gekoppelt an den realen KV-Cache-Bedarf.",
-        methKicker: "KEINE BLACK-BOX-BEHAUPTUNGEN",
-        methTitle: "Transparenz- &amp; Verifikations-Protokoll",
-        methLead: "Glaubwürdigkeit im GPU-Stack entsteht, wenn offen klar ist, wie Befunde entstehen &mdash; und wo exakt die Grenze zwischen statischem Codepfad-Nachweis und Hardware-Messung liegt.",
-        r1Tag: "LLM-GESTÜTZTE ANALYSE",
-        r1Text: "<strong>Moderne Werkzeuge, menschliche Haftung:</strong> Ich nutze LLM-gestützte Analyse, um große C++/CUDA/Python-Codebasen, Logs und Hypothesen schneller zu durchdringen &mdash; niemals als ungeprüften Autopilot.",
-        r2Tag: "NUR 100 % VERIFIZIERTER OUTPUT",
-        r2Text: "<strong>Null ungeprüfte Thesen:</strong> Jede Annahme, jedes Code-Snippet und jeder Diagnose-Harness wird am realen Source-Commit, per Reproducer oder deterministischer Telemetrie gegengeprüft.",
-        r3Tag: "KLARE BEWEIS-LABELS",
-        r3Text: "<strong>Statische vs. Hardware-Wahrheit:</strong> Jede Akte benennt offen ihren Status &mdash; <em>Hardware-bestätigt</em> (H200/B100/Blackwell/ROCm) vs. <em>Statisch am Codepfad verifiziert</em> (Commit-SHA, Datei &amp; Zeile).",
-        archKicker: "ÖFFENTLICHES BEWEIS-ARCHIV",
-        archTitle: "Upstream-Fixes, Forensik-Fälle &amp; Hardware-Audits",
-        fAll: "Alle",
-        fUpstream: "Upstream verifiziert",
-        fAudit: "Hardware-Audits",
-        searchPlaceholder: "Nach GPU, Engine, Issue # filtern...",
-        viewRepo: "Nachweis öffnen &rarr;",
-        emptyState: "Keine passenden Forensik-Fälle gefunden.",
-        footerTitle: "Festgefahrenen Fehler isolieren, ohne Ihr Kernteam zu blockieren?",
-        footerDesc: "Direkt, asynchron, remote, NDA-fähig. Schicken Sie Stack-Trace, Commit-SHA und Hardware-Profil. Liegt der Fall in meinem L4&ndash;L10-Korridor, erhalten Sie einen klaren Rahmen und verifizierte Telemetrie."
-      },
-      ar: {
-        dir: "rtl",
-        navTelemetry: "القياسات",
-        navMethod: "البروتوكول",
-        navArchive: "الأدلة",
-        eyebrow: "التحليل الجنائي عبر طبقات GPU &middot; vLLM &middot; SGLANG &middot; TENSORRT-LLM &middot; FLASHINFER",
-        heroTitle: 'التحليل الجنائي الجذري <span class="highlight">لأعطال استدلال معالجات الرسوميات</span>.',
-        heroSub: "<strong>احفظ وقت مهندسيك الأساسيين.</strong> أتتبع الأعطال عمودياً عبر روابط Python/C++ وبوابات التوجيه وتخطيط ذاكرة KV وحدود HBM/SMEM على NVIDIA Hopper/Blackwell وAMD ROCm &mdash; مع تقديم أداة إعادة إنتاج مصغرة وأدلة جاهزة للدمج.",
-        ctaArchive: "تصفح الأدلة الموثقة &larr;",
-        ctaContact: "تصعيد مباشر",
-        kpi1: "النطاق الأساسي: التوجيه، عقود النوى، الذاكرة والتحليل الجنائي",
-        kpi2: "إصلاحات مدمجة / مؤكدة على 4&times;B100 / معتمدة من المطورين",
-        kpi3: "تحليلات مرتبطة بالـ Commit وأدوات تشخيص مستقلة",
-        kpi4: "تدقيق عتاد فعلي على H200 وBlackwell وROCm",
-        compassTitle: "بوصلة الطبقات الإحدى عشرة",
-        compassBadge: "تتبع عمودي",
-        l1Name: "L1 &ndash; L3 // التطبيقات والوكلاء وبوابات API",
-        l1Tag: "سطح الأعراض",
-        l1Sub: "انتهاء المهلة، انهيار المحلل، والانحراف الصامت &mdash; حيث يظهر العطل.",
-        l2Name: "L4 &ndash; L5 // محرك الاستدلال والرسوم والتعريف",
-        l2Tag: "فرز نشط",
-        l2Sub: "مجدولات vLLM وSGLang وTRT-LLM، ورسوم CUDA التنفيذية، وVMM وNVML.",
-        l3Name: "L6 &ndash; L8 // التوجيه وعقود النوى وذاكرة HBM",
-        l3Tag: "التركيز الأساسي (100%)",
-        l3Sub: "روابط Python/C++، بوابات SM90/SM100/SM120، حدود SMEM وتخطيط KV.",
-        l4Name: "L9 &ndash; L10 // الربط البيني وتزامن البطاقات",
-        l4Tag: "تزامن متعدد",
-        l4Sub: "حدود NVLink/MNNVL AllReduce وتوقف Lamport ومزامنة NVSHMEM.",
-        l5Name: "L11 // التحليل الجنائي العابر للطبقات",
-        l5Tag: "المخرج النهائي",
-        l5Sub: "أدوات إعادة إنتاج مصغرة وملفات أسباب جذرية موثقة بالـ Commit.",
-        compassFoot: "الحد الفاصل: عزل تشخيصي وإصلاحات موثقة &mdash; لا تطوير مخصص لنوى PTX/SASS.",
-        telKicker: "قياسات فعلية لا عروض تسويقية",
-        telTitle: "مقارنة القياسات قبل وبعد الإصلاح",
-        b1Title: "Kolibri-1 (78B MoE) &mdash; المحلل ووقت GPU",
-        b1m1: "امتثال المحلل (قبل &larr; بعد)",
-        b1m2: "خفض عبء وقت معالج الرسوميات",
-        b1Note: "اختبار 11,892 طلباً مختوماً بـ SHA-256 مع كشف فجوة الصمود عند التناقضات (39% مقابل 86%).",
-        b2Title: "توقف Lamport في MoE AllReduce (#10821)",
-        b2m1: "إصدار v0.7.8rc3 (7/7 تجمدات)",
-        b2m2: "بعد الإصلاح (~15 ثانية)",
-        b2Note: "تحديد العطل في comm.data_bufs[params.rank] وتأكيده على 4&times; B100 ودمجه عبر #10882.",
-        b3Title: "موثوقية النماذج العربية: Jais-3 مقابل Qwen",
-        b3m1: "الاستهلاك المرجعي للرموز",
-        b3m2: "تحسن كفاءة الرموز وذاكرة KV",
-        b3Note: "مرجع رياضي حتمي (علم الفرائض) مرتبط مباشرة بأثر استهلاك ذاكرة KV-Cache.",
-        methKicker: "بلا ادعاءات غامضة",
-        methTitle: "بروتوكول الشفافية والتحقق",
-        methLead: "المصداقية في أنظمة GPU تبدأ ببيان طريقة الوصول للنتائج والتمييز الصارم بين إثبات الكود والقياس الفعلي على العتاد.",
-        r1Tag: "تحليل مدعوم بالنماذج اللغوية",
-        r1Text: "<strong>أدوات حديثة ومسؤولية بشرية:</strong> أستخدم التحليل المدعوم بالنماذج اللغوية لتسريع تتبع مسارات C++/CUDA/Python وربط السجلات &mdash; لا كطيار آلي بلا مراجعة.",
-        r2Tag: "مخرجات موثقة 100% فقط",
-        r2Text: "<strong>صفر تخمينات:</strong> كل فرضية ومقطع برمجي وأداة تشخيص يتم التحقق منها مقابل رقم الـ Commit الدقيق أو أداة إعادة إنتاج قابلة للتشغيل.",
-        r3Tag: "تصنيف واضح لنطاق الإثبات",
-        r3Text: "<strong>تمييز صارم بين الكود والعتاد:</strong> كل ملف يوضح صراحةً ما إذا كان <em>مؤكداً على العتاد الفعلي</em> أو <em>موثقاً عبر المسار البرمجي</em>.",
-        archKicker: "أرشيف الأدلة العام",
-        archTitle: "الإصلاحات الرئيسية وحالات التحليل وتدقيق العتاد",
-        fAll: "الكل",
-        fUpstream: "موثق بالمصدر",
-        fAudit: "تدقيق العتاد",
-        searchPlaceholder: "ابحث حسب GPU أو المحرك أو رقم المشكلة...",
-        viewRepo: "عرض الدليل &larr;",
-        emptyState: "لا توجد حالات مطابقة للبحث.",
-        footerTitle: "تحتاج لعزل عطل مستعصٍ دون استنزاف فريقك الأساسي؟",
-        footerDesc: "مباشر، غير متزامن، عن بُعد، وجاهز لاتفاقيات السرية (NDA). أرسل سجل العطل ورقم الـ Commit ومواصفات العتاد."
-      }
-    };
-
-    let currentLang = "en";
-    let currentFilter = "all";
-    let searchQuery = "";
-
-    function animateBars() {
-      requestAnimationFrame(() => {
-        document.querySelectorAll(".bar-fill[data-width]").forEach(el => {
-          el.style.width = el.getAttribute("data-width");
-        });
-      });
-    }
-
-    function renderCases() {
-      const grid = document.getElementById("caseGrid");
-      const t = I18N[currentLang];
-      const q = searchQuery.trim().toLowerCase();
-
-      const filtered = CASES.filter(c => {
-        const matchCat = currentFilter === "all" || c.categories.includes(currentFilter);
-        if (!matchCat) return false;
-        if (!q) return true;
-        const blob = (
-          c.id + " " +
-          c.title[currentLang] + " " +
-          c.impact[currentLang] + " " +
-          c.metrics + " " +
-          c.tags.join(" ")
-        ).toLowerCase();
-        return blob.includes(q);
-      });
-
-      if (!filtered.length) {
-        grid.innerHTML = `<div class="empty-state">${t.emptyState}</div>`;
-        return;
-      }
-
-      grid.innerHTML = filtered.map(c => `
-        <article class="case-card">
+  <section id="cases">
+    <div class="w">
+      <h2 data-t="casH">Three problems, and what was behind them</h2>
+      <p class="sec-sub" data-t="casP"></p>
+      <div class="case-list">
+        <article class="case">
           <div>
-            <div class="case-top">
-              <span class="case-id">${c.id}</span>
-              <span class="badge ${c.badgeType}">${c.badge[currentLang]}</span>
-            </div>
-            <h3 class="case-title">${c.title[currentLang]}</h3>
-            <p class="case-impact">${c.impact[currentLang]}</p>
-            <div class="case-metrics">${c.metrics}</div>
+            <span class="case-tag" data-t="c1Tag"></span>
+            <h3 data-t="c1h"></h3>
+            <p data-t="c1"></p>
+            <a href="https://github.com/sbeierle/gpu-kernel-forensics/blob/main/audits/flashinfer_10821_lamport_allreduce_race.md" target="_blank" rel="noopener" data-t="read"></a>
           </div>
-          <div class="case-footer">
-            <div class="tag-row">
-              ${c.tags.map(tag => `<span class="mini-tag">${tag}</span>`).join("")}
-            </div>
-            <a class="case-link" href="${c.url}" target="_blank" rel="noopener">${t.viewRepo}</a>
-          </div>
+          <dl class="delta">
+            <div class="b"><dt data-t="bef"></dt><dd data-t="c1b"></dd></div>
+            <div class="a"><dt data-t="aft"></dt><dd data-t="c1a"></dd></div>
+          </dl>
         </article>
-      `).join("");
-    }
 
-    function applyLang(lang) {
-      currentLang = lang;
-      const t = I18N[lang];
-      document.documentElement.lang = lang;
-      document.documentElement.dir = t.dir;
+        <article class="case">
+          <div>
+            <span class="case-tag" data-t="c2Tag"></span>
+            <h3 data-t="c2h"></h3>
+            <p data-t="c2"></p>
+            <a href="https://github.com/sbeierle/inference-fail-lab/blob/main/cases/CASE-007.md" target="_blank" rel="noopener" data-t="read"></a>
+          </div>
+          <dl class="delta">
+            <div class="b"><dt data-t="bef"></dt><dd data-t="c2b"></dd></div>
+            <div class="a"><dt data-t="aft"></dt><dd data-t="c2a"></dd></div>
+          </dl>
+        </article>
 
-      document.querySelectorAll("[data-i18n]").forEach(el => {
-        const key = el.getAttribute("data-i18n");
-        if (t[key] !== undefined) el.innerHTML = t[key];
-      });
+        <article class="case">
+          <div>
+            <span class="case-tag" data-t="c3Tag"></span>
+            <h3 data-t="c3h"></h3>
+            <p data-t="c3"></p>
+            <a href="https://github.com/flashinfer-ai/flashinfer/pull/10784" target="_blank" rel="noopener" data-t="read"></a>
+          </div>
+          <dl class="delta">
+            <div class="b"><dt data-t="bef"></dt><dd data-t="c3b"></dd></div>
+            <div class="a"><dt data-t="aft"></dt><dd data-t="c3a"></dd></div>
+          </dl>
+        </article>
+      </div>
+    </div>
+  </section>
 
-      document.getElementById("searchInput").placeholder = t.searchPlaceholder;
-      document.querySelectorAll(".lang-btn").forEach(btn => {
-        btn.classList.toggle("active", btn.dataset.lang === lang);
-      });
+  <section id="price">
+    <div class="w">
+      <h2 data-t="prH">Fixed-scope options</h2>
+      <p class="sec-sub" data-t="prSub"></p>
 
-      renderCases();
-    }
+      <div class="pricing-grid">
+        <div class="plan">
+          <div class="plan-label" data-t="optALabel"></div>
+          <h3 data-t="optATitle"></h3>
+          <div class="plan-price" dir="ltr" data-t="optAPrice">€490</div>
+          <div class="plan-turn" data-t="optATurn"></div>
+          <p class="plan-desc" data-t="optADesc"></p>
+          <ul>
+            <li data-t="aP1"></li>
+            <li data-t="aP2"></li>
+            <li data-t="aP3"></li>
+            <li data-t="aP4"></li>
+            <li data-t="aP5"></li>
+          </ul>
+          <a class="btn" id="btnA" href="mailto:stefan.beierle@pm.me" data-t="optABtn"></a>
+        </div>
 
-    document.querySelectorAll(".lang-btn").forEach(btn => {
-      btn.addEventListener("click", () => applyLang(btn.dataset.lang));
-    });
+        <div class="plan featured">
+          <div class="plan-label" data-t="optBLabel"></div>
+          <h3 data-t="optBTitle"></h3>
+          <div class="plan-price" dir="ltr" data-t="optBPrice">€1,590</div>
+          <div class="plan-turn" data-t="optBTurn"></div>
+          <p class="plan-desc" data-t="optBDesc"></p>
+          <ul>
+            <li data-t="bP1"></li>
+            <li data-t="bP2"></li>
+            <li data-t="bP3"></li>
+            <li data-t="bP4"></li>
+            <li data-t="bP5"></li>
+          </ul>
+          <a class="btn" id="btnB" href="mailto:stefan.beierle@pm.me" data-t="optBBtn"></a>
+        </div>
+      </div>
 
-    document.querySelectorAll(".filter-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        currentFilter = btn.dataset.filter;
-        document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
-        btn.classList.add("active");
-        renderCases();
-      });
-    });
+      <div class="retainer-bar">
+        <div>
+          <h3 data-t="retTitle"></h3>
+          <p data-t="retText"></p>
+        </div>
+        <a class="btn btn-ghost" id="btnR" href="mailto:stefan.beierle@pm.me" data-t="retBtn"></a>
+      </div>
+    </div>
+  </section>
 
-    document.getElementById("searchInput").addEventListener("input", e => {
-      searchQuery = e.target.value;
-      renderCases();
-    });
+  <section class="two-wrap">
+    <div class="w two">
+      <div id="faq">
+        <h2 data-t="fH">Direct answers</h2>
+        <details><summary data-t="q1"></summary><p data-t="a1"></p></details>
+        <details><summary data-t="q2"></summary><p data-t="a2"></p></details>
+        <details><summary data-t="q3"></summary><p data-t="a3"></p></details>
+        <details><summary data-t="q4"></summary><p data-t="a4"></p></details>
+        <details><summary data-t="q5"></summary><p data-t="a5"></p></details>
+      </div>
 
-    applyLang("en");
-    animateBars();
-  </script>
+      <aside class="eng-box">
+        <h2 data-t="enH">For your engineering team</h2>
+        <p data-t="enP"></p>
+        <ul>
+          <li><a href="https://github.com/sbeierle/gpu-kernel-forensics" target="_blank" rel="noopener" data-t="e1"></a></li>
+          <li><a href="https://github.com/sbeierle/inference-fail-lab" target="_blank" rel="noopener" data-t="e2"></a></li>
+          <li><a href="https://github.com/sbeierle" target="_blank" rel="noopener" data-t="e3"></a></li>
+          <li><a href="https://huggingface.co/sbeierle" target="_blank" rel="noopener" data-t="e4"></a></li>
+        </ul>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="w">
+    <h2 data-t="endH"></h2>
+    <p class="end-sub" data-t="endSub"></p>
+    <a class="btn" id="btnFoot" href="mailto:stefan.beierle@pm.me" data-t="mail"></a>
+    <div class="leg">
+      <div class="ln">
+        <a href="mailto:stefan.beierle@pm.me">stefan.beierle@pm.me</a>
+        <a href="https://github.com/sbeierle" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://www.linkedin.com/in/stefan-beierle/" target="_blank" rel="noopener">LinkedIn</a>
+        <a href="https://orcid.org/0009-0005-8512-3839" target="_blank" rel="noopener">ORCID</a>
+      </div>
+      <b data-t="imp"></b>
+      <address><p>Stefan Beierle
+Kreuzstr. 21
+76133 Karlsruhe, Germany</p></address>
+    </div>
+  </div>
+</footer>
+
+<script>
+const T = {"en": {"nScope": "Process", "nCases": "Public Cases", "nPrice": "Pricing", "nFaq": "FAQ", "eyebrow": "Independent GPU Inference Forensics · Remote · Written Only · No Calls", "h1": "Production GPU inference hangs, crashes, or corrupts output. I isolate why.", "sub": "Asynchronous root-cause triage and hardware verification for engineering teams, neoclouds, and AI infrastructure providers running vLLM, SGLang, TensorRT-LLM, or FlashInfer on NVIDIA Hopper/Blackwell and AMD Instinct.", "meta": "Direct written correspondence with Stefan Beierle (EN / DE / AR). Error logs are clear — no intro calls, no sales pitches, no account managers.", "pick": "Symptom Triage", "pickSub": "Select the closest failure mode to see the first diagnostic check.", "oft": "First diagnostic check", "need": "Useful inputs", "sim": "View matching public case", "write": "Send incident brief", "hangN": "Deadlock / Hang", "hangO": "Cross-GPU synchronization stalls, collective wait loops, or kernels waiting on a barrier/signal that never completes.", "hangW": "Tail of logs across ranks, GPU count and interconnect, engine + kernel library versions.", "garbN": "Silent Output Corruption", "garbO": "Quantized KV-cache layouts, uninitialized workspace reuse, strided tensor views, or precision/rounding drift.", "garbW": "One intact and one corrupted output, quantization config, and whether the first request after startup is clean.", "memN": "Unexpected OOM", "memO": "Driver context overhead per worker, VMM handle leaks, or on-chip shared-memory limits rather than total HBM capacity.", "memW": "Full traceback, GPU model (e.g. B200 vs. SM120), worker count, and exact launch command.", "slowN": "Throughput / Latency Drop", "slowO": "Dispatch heuristics falling back to slow kernels at specific batch sizes, CUDA Graph misses, or silent PCIe/RoCE fallback.", "slowW": "Before/after throughput or latency metrics, concurrency/batch shape, and active backend flags.", "firstN": "Startup / Graph Failure", "firstO": "Capability-gate mismatches (e.g. SM100 vs. SM120), ABI/binding drift, or workspace/kernel invalidation during CUDA Graph capture/replay.", "firstW": "Launch command, engine/CUDA/ROCm versions, and whether --enforce-eager changes the behavior.", "multiN": "Multi-GPU / Collective Stall", "multiO": "Rank handshake failures, NVLink/IMEX fabric mismatches, or asymmetric collective paths across TP/EP ranks.", "multiW": "Whether TP=1 passes, per-rank logs, and topology/NCCL debug output if available.", "howH": "How it works — zero calls, straight to the signal", "howSub": "Error traces and configs say more than any 30-minute intro meeting. Everything runs asynchronously in writing.", "s1h": "1. Send log & setup", "s1": "Email the sanitized error log, GPU model, engine versions, and launch flags. Remove credentials and customer payloads beforehand.", "s2h": "2. Free written Go / No-Go", "s2": "Within 24 hours you get a blunt yes or no on whether it fits my scope and whether Option A or B makes sense. No call, no upsell.", "s3h": "3. Actionable narrowing & decision", "s3": "You walk away with a sharp fault isolation, a testable hypothesis, and a minimal repro or check. Your team decides freely whether to fix it internally or hand over deeper hardware verification.", "casH": "Three problems, and what was behind them", "casP": "All of them are public — every commit, thread, and test result can be checked directly.", "c1Tag": "NVIDIA B100 · FlashInfer #10821 → #10882", "c1h": "Four GPUs that waited forever", "c1": "A FlashInfer multi-GPU test hung on every run. From reading the code I pointed to one line that watched the wrong memory slot. A project member wrote the fix and verified it on four B100 GPUs.", "c1b": "7 of 7 runs hung", "c1a": "32 of 32 tests pass (4× B100)", "c2Tag": "AMD MI355X · SGLang / AITER · CASE-007", "c2h": "Good first answer, then gibberish", "c2": "A model on an AMD MI355X answered once, then fell apart. I suspected stale data left over in memory and wrote a standalone test for it. An engineer with the hardware ran it and confirmed the cause.", "c2b": "442 of 444 wrong", "c2a": "0 of 444 wrong", "c3Tag": "FlashInfer CUDA · mm_fp4 · PR #10784", "c3h": "Data overwritten without a warning", "c3": "A FlashInfer FP4 function could silently write past the memory area it was given, with no error raised. I wrote the validation fix, and the project merged it on 15 December 2026.", "c3b": "Silent overwrite", "c3a": "Clear validation error", "bef": "Before", "aft": "After", "read": "Inspect public record →", "prH": "Fixed-scope options", "prSub": "Clear boundaries, predictable cost, 100% written. Plus VAT where applicable. No calls, no 24/7 on-call duty, no managed server operations.", "optALabel": "Option A · Rapid Triage", "optATitle": "Triage & Rapid Analysis", "optAPrice": "€490", "optATurn": "24–48 h · Remote & written", "optADesc": "Not a vague look-over or a sales trap: you leave with a concrete narrowing of the fault boundary and a testable root-cause hypothesis. Then you decide whether your team takes over or I go deeper.", "aP1": "Rapid log, config, and source-path triage across serving engine, dispatch, and runtime", "aP2": "Guaranteed concrete output: narrowed fault boundary, working hypothesis, and ruled-out paths", "aP3": "Exact file, commit, and triggering condition where statically provable", "aP4": "Minimal standalone repro/check script or actionable workaround direction", "aP5": "Zero lock-in: take the result internally, or credit/escalate into Option B", "optABtn": "Request Option A", "optBLabel": "Option B · Deep Verification", "optBTitle": "Hardware Repro & Fix Blueprint", "optBPrice": "€1,590", "optBTurn": "2–4 business days · Target GPU or remote access", "optBDesc": "For high-cost cluster stalls, new GPU bring-ups (Hopper, Blackwell, Instinct), or issues requiring live reproduction via remote access or rented target hardware.", "bP1": "Everything in Option A included", "bP2": "Live reproduction on target-class GPU hardware (via your remote access or rented GPUs)", "bP3": "Null and positive control verification with reproducible before/after numbers", "bP4": "Verified patch or configuration blueprint + optional pre-upgrade risk check", "bP5": "Written handover dossier & async email follow-up — zero meetings", "optBBtn": "Request Option B", "retTitle": "Tier-3 Escalation Reserve", "retText": "Scoped case by case for neoclouds, inference providers, and integrators needing recurring asynchronous escalation backup with defined response windows — strictly no 24/7 pager duty and no meetings.", "retBtn": "Inquire by email", "fH": "Direct answers", "q1": "Why no intro calls or meetings?", "a1": "In GPU inference, logs, launch flags, and commit hashes contain the actual facts. A 30-minute call mostly wastes engineering time and turns technical work into sales talk. Written asynchronous triage gets you an exact narrowing faster.", "q2": "What if the exact root cause cannot be proven in Option A?", "a2": "You never walk away empty-handed: you get a structured written narrowing, the strongest testable hypothesis, concrete next checks, and an exclusion log of everything ruled out so your team does not repeat work. If a case is outside my scope upfront, I decline before you pay.", "q3": "Do you use AI tooling in your workflow?", "a3": "Yes. I use multi-LLM pipelines to scan large codebases and challenge hypotheses. Every model output is treated as an unverified lead until backed by exact source paths, standalone repros, or hardware measurements. If your material must not touch cloud tools, state this before sending anything.", "q4": "Is every finding tested on real GPU hardware?", "a4": "No — and every report states explicitly what was verified in source code, what ran as an isolated logic check, and what was measured on real GPU silicon.", "q5": "Does client work stay confidential?", "a5": "Yes. Paid diagnostics, logs, and repro scripts remain strictly confidential unless you explicitly approve an anonymized write-up or upstream submission.", "enH": "For your engineering team", "enP": "Inspect raw commits, standalone repro harnesses, verification scopes, and upstream threads directly.", "e1": "gpu-kernel-forensics — Active audits & harnesses", "e2": "inference-fail-lab — Case archive & repro scripts", "e3": "GitHub profile — Upstream PRs & issue triage", "e4": "Hugging Face — Empirical model & serving evaluations", "endH": "Blocked on a GPU inference failure right now?", "endSub": "Send the sanitized error log, GPU model, and engine version. Free written Go/No-Go within 24 hours — no calls.", "mail": "Email Stefan Beierle", "imp": "Legal Notice / Impressum", "subj": "Inference Triage: ", "subjA": "Option A (€490) — Triage & Rapid Analysis", "subjB": "Option B (€1,590) — Hardware Repro & Fix Blueprint", "subjR": "Tier-3 Escalation Reserve Inquiry", "body": "Hi Stefan,\n\nEngine & version:\nGPU model & count:\nLaunch command / key flags:\nObserved symptom / error log:\nRemote access possible (yes/no):\nSince when / what changed:\n"}, "de": {"nScope": "Ablauf", "nCases": "Öffentliche Fälle", "nPrice": "Konditionen", "nFaq": "Fragen", "eyebrow": "Unabhängige GPU-Inferenz-Forensik · Remote · Schriftlich · Ohne Calls", "h1": "GPU-Inferenz hängt, stürzt ab oder liefert stille Fehler. Ich isoliere die Ursache.", "sub": "Asynchrone Ursachen-Triage und Hardware-Verifikation für Entwicklerteams, Neoclouds und KI-Infrastruktur-Betreiber rund um vLLM, SGLang, TensorRT-LLM und FlashInfer auf NVIDIA Hopper/Blackwell sowie AMD Instinct.", "meta": "Direkter schriftlicher Kontakt mit Stefan Beierle (DE / EN / AR). Fehlermeldungen sprechen für sich — keine Kennenlern-Calls, kein Vertriebs-Gerede.", "pick": "Symptom-Einordnung", "pickSub": "Passendes Fehlerbild wählen, um den ersten Prüfansatz zu sehen.", "oft": "Erster Prüfansatz", "need": "Hilfreiche Angaben", "sim": "Passenden öffentlichen Fall ansehen", "write": "Fehlerbild senden", "hangN": "Deadlock / Stillstand", "hangO": "Synchronisations-Stau zwischen GPUs, hängende Kollektive oder ein Kernel, der auf ein ausbleibendes Signal wartet.", "hangW": "Letzte Logzeilen aller Ranks, GPU-Anzahl & Interconnect sowie Engine- und Kernel-Versionen.", "garbN": "Stille Falschausgaben", "garbO": "Quantisierte KV-Cache-Layouts, nicht geleerter Workspace-Speicher, strided Tensor-Views oder Rundungs-Drift.", "garbW": "Ein intaktes und ein kaputtes Beispiel, Quantisierungs-Config und ob die allererste Anfrage sauber läuft.", "memN": "Unerwarteter OOM", "memO": "Treiber-Kontext-Overhead pro Worker, VMM-Handle-Lecks oder enge On-Chip-Shared-Memory-Grenzen statt fehlendem HBM.", "memW": "Vollständiger Traceback, GPU-Modell (z. B. B200 vs. SM120), Worker-Anzahl und exakter Startbefehl.", "slowN": "Durchsatz- / Latenzeinbruch", "slowO": "Dispatch-Heuristiken, die ab bestimmten Batch-Größen auf langsame Pfade fallen, CUDA-Graph-Misses oder stiller PCIe-/RoCE-Fallback.", "slowW": "Messwerte vorher/nachher, parallele Last bzw. Batch-Größe sowie aktive Backend-Flags.", "firstN": "Start- / CUDA-Graph-Fehler", "firstO": "Falsche Architektur-Weichen (z. B. SM100 vs. SM120), ABI-/Binding-Drift oder ungültige Kernel-Zeiger im Graph-Capture/-Replay.", "firstW": "Startbefehl, Engine-/CUDA-/ROCm-Versionen und ob --enforce-eager das Verhalten ändert.", "multiN": "Multi-GPU- / Sync-Abbruch", "multiO": "Fehlgeschlagener Rank-Handshake, NVLink-/IMEX-Konflikte oder asymmetrische Kollektiv-Pfade bei TP/EP.", "multiW": "Ob TP=1 stabil läuft, Logs aller Prozesse sowie ggf. Topologie- oder NCCL-Debug-Ausgaben.", "howH": "Ablauf — ohne Calls, direkt ans Signal", "howSub": "Fehlermeldungen, Flags und Commits sind klarer als jedes 30-Minuten-Vorgespräch. Alles läuft asynchron und schriftlich.", "s1h": "1. Log & Setup senden", "s1": "Bereinigtes Fehlerlog, GPU-Modell, Engine-Versionen und Startbefehl per E-Mail übermitteln. Zugangsdaten und Kundendaten vorab entfernen.", "s2h": "2. Kostenfreies schriftliches Go / No-Go", "s2": "Binnen 24 Stunden gibt es ein klares Ja oder Nein, ob der Fall in mein Profil passt und ob Option A oder B sinnvoll ist. Ohne Call, ohne Aufschwatzen.", "s3h": "3. Belastbare Eingrenzung & freie Entscheidung", "s3": "Sie gehen in jedem Fall mit einer scharfen Eingrenzung, einer prüfbaren These und einem konkreten Prüf- oder Lösungsansatz heraus — und entscheiden danach frei, ob Ihr Team selbst übernimmt oder ich weiter tiefengehe.", "casH": "Drei Probleme und was dahintersteckte", "casP": "Alle Fälle sind öffentlich dokumentiert — jedes Detail, jeder Commit und jedes Messergebnis lässt sich direkt nachprüfen.", "c1Tag": "NVIDIA B100 · FlashInfer #10821 → #10882", "c1h": "Vier GPUs, die ewig warteten", "c1": "Ein FlashInfer-Multi-GPU-Test blieb bei jedem Lauf hängen. Die Code-Analyse zeigte auf eine einzelne Zeile, die den falschen Speicherplatz beobachtete. Ein Projektmitglied schrieb den Fix und verifizierte ihn auf vier B100-GPUs.", "c1b": "7 von 7 Läufen hingen", "c1a": "32 von 32 Tests grün (4× B100)", "c2Tag": "AMD MI355X · SGLang / AITER · CASE-007", "c2h": "Erste Antwort gut, danach Kauderwelsch", "c2": "Ein Modell auf einer AMD MI355X antwortete einmal sauber und brach danach komplett weg. Der Verdacht auf Speicherreste ließ sich in einem eigenständigen Test isolieren; ein Entwickler mit der Hardware führte ihn aus und bestätigte die Ursache.", "c2b": "442 von 444 falsch", "c2a": "0 von 444 falsch", "c3Tag": "FlashInfer CUDA · mm_fp4 · PR #10784", "c3h": "Daten überschrieben, ohne Warnung", "c3": "Eine FlashInfer-FP4-Funktion konnte still über ihren zugewiesenen Speicherbereich hinausschreiben, ganz ohne Fehlermeldung. Der eingereichte Validierungs-Fix wurde am 15. Dezember 2026 im Projekt gemergt.", "c3b": "Stilles Überschreiben", "c3a": "Klare Fehlermeldung", "bef": "Vorher", "aft": "Nachher", "read": "Öffentliche Akte ansehen →", "prH": "Festpreis-Optionen", "prSub": "Klar abgegrenzter Umfang, planbare Kosten, 100 % schriftlich. Zzgl. gesetzlicher MwSt., sofern anwendbar. Keine Calls, keine 24/7-Rufbereitschaft, kein laufender Serverbetrieb.", "optALabel": "Option A · Schnelleinstieg", "optATitle": "Triage & Schnell-Analyse", "optAPrice": "490 €", "optATurn": "24–48 h · Remote & schriftlich", "optADesc": "Kein unverbindliches „Ich schau mal kurz“ mit anschließendem Verkaufsgespräch: Sie gehen garantiert mit einer scharfen Eingrenzung und prüfbaren These raus — und entscheiden dann selbst, ob Ihr Team weitermacht oder ich übernehme.", "aP1": "Schnelle Log-, Konfigurations- und Code-Pfad-Triage zwischen Engine, Dispatch und Runtime", "aP2": "Garantiert verwertbares Ergebnis: klare Eingrenzung, begründete Ursachenthese & ausgeschlossene Pfade", "aP3": "Konkrete Datei, Commit und Auslösebedingung, soweit im Code belegbar", "aP4": "Minimales Prüf-/Repro-Skript oder direkter Workaround-Ansatz", "aP5": "Kein Zwang zur Folgebeauftragung — intern weiterführen oder sauber auf Option B erweitern", "optABtn": "Option A anfragen", "optBLabel": "Option B · Vollständige Verifikation", "optBTitle": "Hardware-Repro & Fix-Bauplan", "optBPrice": "1.590 €", "optBTurn": "2–4 Werktage · Ziel-GPU oder Remote-Zugang", "optBDesc": "Für teure Cluster-Hänger, neue GPU-Bring-ups (Hopper, Blackwell, Instinct) oder Fälle, die direkt über Remote-Zugang bzw. auf Ziel-Hardware nachgestellt werden müssen.", "bP1": "Vollständiger Leistungsumfang aus Option A enthalten", "bP2": "Live-Nachstellung und Messung auf Ziel-GPU-Klasse (per Remote-Zugang oder gemieteter Ziel-Hardware)", "bP3": "Null- und Positivprobe mit reproduzierbaren Vorher/Nachher-Messdaten", "bP4": "Getesteter Patch- oder Konfigurations-Bauplan, optional Pre-Upgrade-Risikoprüfung", "bP5": "Schriftliches Übergabe-Dossier & asynchrone Klärung per E-Mail — ohne Meetings", "optBBtn": "Option B anfragen", "retTitle": "Tier-3-Eskalations-Reserve", "retText": "Umfang nach Situation für Neoclouds, Inferenz-Anbieter und Integratoren: asynchrone Eskalations-Reserve mit definierten Reaktionsfenstern — ausdrücklich ohne 24/7-Rufbereitschaft und ohne Meetings.", "retBtn": "Per E-Mail anfragen", "fH": "Klare Antworten", "q1": "Warum keine Kennenlern-Calls oder Meetings?", "a1": "Bei GPU-Inferenz stehen die Fakten im Log, in den Start-Flags und im Commit-Verlauf. Ein 30-Minuten-Call kostet beide Seiten Zeit und bringt selten Klarheit. Über schriftliche Triage kommen wir schneller zu einer echten Eingrenzung.", "q2": "Was passiert, wenn die Ursache in Option A nicht abschließend beweisbar ist?", "a2": "Sie stehen nie mit leeren Händen da: Sie erhalten eine scharfe schriftliche Eingrenzung, die tragfähigste prüfbare These, konkrete nächste Prüfschritte und ein Ausschluss-Protokoll aller geprüften Pfade. Passt ein Fall vorab nicht in mein Profil, sage ich vor der Bezahlung ab.", "q3": "Werden KI-Werkzeuge eingesetzt?", "a3": "Ja — Multi-LLM-Pipelines zum Durchsuchen großer Codebases und zum Gegenprüfen eigener Thesen. Jede Modell-Aussage gilt strikt als Verdacht bis zum Beleg im Code, Repro oder auf Hardware. Dürfen Daten keine Cloud-Tools berühren, bitte vor dem Versand angeben.", "q4": "Wird jeder Befund auf echter GPU-Hardware getestet?", "a4": "Nicht immer — deshalb weist jeder Bericht transparent aus, was statisch im Code belegt, was als isolierter Logik-Test ausgeführt und was direkt auf Ziel-Hardware gemessen wurde.", "q5": "Bleiben Kundenfälle vertraulich?", "a5": "Ja. Bezahlte Analysen, Logs und Testskripte bleiben strikt vertraulich, sofern keine ausdrückliche Freigabe für eine anonymisierte Veröffentlichung oder einen Upstream-Beitrag erfolgt.", "enH": "Für Ihr Engineering-Team", "enP": "Direkter Zugriff auf Commits, eigenständige Repro-Skripte, Nachweisstufen und öffentliche Upstream-Threads.", "e1": "gpu-kernel-forensics — Aktuelle Audits & Harnesses", "e2": "inference-fail-lab — Fallarchiv & Repro-Skripte", "e3": "GitHub-Profil — Upstream-PRs & Issue-Triage", "e4": "Hugging Face — Empirische Modell- & Serving-Tests", "endH": "Akuter Blocker im Inferenz-Stack?", "endSub": "Bereinigtes Fehlerlog, GPU-Modell und Engine-Version senden. Kostenfreie schriftliche Go/No-Go-Rückmeldung binnen 24 Stunden — ohne Calls.", "mail": "E-Mail an Stefan Beierle", "imp": "Impressum", "subj": "Inferenz-Triage: ", "subjA": "Option A (490 €) — Triage & Schnell-Analyse", "subjB": "Option B (1.590 €) — Hardware-Repro & Fix-Bauplan", "subjR": "Anfrage Tier-3-Eskalations-Reserve", "body": "Hallo Stefan,\n\nEngine & Version:\nGPU-Modell & Anzahl:\nStartbefehl / relevante Flags:\nFehlerbild / Log-Auszug:\nRemote-Zugang möglich (ja/nein):\nSeit wann / was wurde geändert:\n"}, "ar": {"nScope": "آلية العمل", "nCases": "حالات موثقة", "nPrice": "الباقات", "nFaq": "أسئلة شائعة", "eyebrow": "تحليل وتشخيص أعطال استدلال GPU · عن بُعد · كتابيًا فقط · دون مكالمات", "h1": "تعطل أو بطء أو أخطاء صامتة في خوادم الاستدلال؟ أعزل السبب الجذري.", "sub": "فرز وتشخيص غير متزامن وتحقق على العتاد لفرق الهندسة ومزودي السحابة والبنية التحتية للذكاء الاصطناعي العاملة على vLLM وSGLang وTensorRT-LLM وFlashInfer فوق NVIDIA Hopper/Blackwell وAMD Instinct.", "meta": "تواصل كتابي مباشر مع ستيفان بيرله (العربية / الإنجليزية / الألمانية). سجلات الأخطاء واضحة — دون مكالمات تعارف أو عروض مبيعات.", "pick": "تصنيف العطل", "pickSub": "اختر العرض الأقرب لمعرفة أول نقطة فحص تشخيصي.", "oft": "أول نقطة فحص", "need": "البيانات المفيدة للبدء", "sim": "عرض حالة عامة مشابهة", "write": "إرسال ملخص العطل", "hangN": "توقف تام / Deadlock", "hangO": "توقف مزامنة بين المعالجات، أو انتظار عمليات جماعية، أو نواة تنتظر إشارة حاجز لا تكتمل أبدًا.", "hangW": "آخر أسطر السجل لكل الرتب، عدد المعالجات والربط البيني، وإصدارات المحرك والمكتبات.", "garbN": "مخرجات خاطئة بصمت", "garbO": "تنسيق الذاكرة المؤقتة المكَمَّمة (KV-Cache)، بقايا مساحة عمل غير مهيأة، أو انزياحات ذاكرة ودقة حسابية.", "garbW": "مثال سليم وآخر معطوب، إعدادات التكميم، وهل أول طلب بعد التشغيل يخرج سليمًا.", "memN": "نفاد الذاكرة (OOM)", "memO": "استهلاك سياقات التعريف لكل عملية، تسرب مقابض VMM، أو حدود الذاكرة المشتركة داخل الشريحة لا سعة HBM الكلية.", "memW": "سجل الخطأ الكامل، طراز المعالج (مثل B200 مقابل SM120)، عدد العمليات، وأمر التشغيل.", "slowN": "هبوط الأداء والكمون", "slowO": "تحوّل قواعد التوجيه إلى مسار بطيء عند أحجام دفعات محددة، أو فقدان CUDA Graph، أو تراجع صامت إلى PCIe/RoCE.", "slowW": "قياسات السرعة قبل وبعد، حجم الدفعة أو التوازي، وخيارات الخلفية المفعلة.", "firstN": "فشل التشغيل أو CUDA Graph", "firstO": "عدم تطابق بوابات المعمارية (مثل SM100 مقابل SM120)، تعارض ABI، أو إبطال مؤشرات النوى أثناء التقاط أو إعادة تشغيل Graph.", "firstW": "أمر التشغيل، إصدارات المحرك وCUDA/ROCm، وهل يتغير السلوك مع --enforce-eager.", "multiN": "تعطل تعدد المعالجات", "multiO": "فشل المصافحة بين الرتب، تعارض NVLink/IMEX، أو مسارات جماعية غير متماثلة في TP/EP.", "multiW": "هل يعمل TP=1 بنجاح، سجلات كل عملية، ومخرجات فحص الطوبولوجيا أو NCCL إن وجدت.", "howH": "آلية العمل — دون مكالمات، مباشرة إلى السبب", "howSub": "سجلات الخطأ وخيارات التشغيل أوضح من أي اجتماع تعارفي. كل شيء يتم كتابيًا وبشكل غير متزامن.", "s1h": "1. إرسال السجل والإعدادات", "s1": "أرسل سجل الخطأ المنقّح وطراز المعالج وإصدارات المحرك وأمر التشغيل بعد حذف مفاتيح الوصول وبيانات العملاء.", "s2h": "2. رد مبدئي كتابي مجاني", "s2": "خلال 24 ساعة يصلك رد صريح بنعم أو لا حول ملاءمة الحالة لنطاق عملي، وأي خيار أنسب. دون مكالمات أو محاولات بيع.", "s3h": "3. حصر دقيق وفرضية قابلة للاختبار", "s3": "تخرج دائمًا بحصر واضح لموضع العطل وفرضية قابلة للاختبار ومسار فحص عملي — ثم تقرر بحرية إن كان فريقك يكمل بنفسه أو ننتقل للتحقق الكامل على العتاد.", "casH": "ثلاث مشكلات وما كان وراءها", "casP": "جميع الحالات منشورة علنًا — يمكن التحقق من كل سطر وكل التزام برمجي ونتيجة اختبار مباشرة.", "c1Tag": "NVIDIA B100 · FlashInfer #10821 → #10882", "c1h": "أربع وحدات معالجة تنتظر إلى الأبد", "c1": "كان أحد اختبارات FlashInfer متعددة المعالجات يتوقف عند كل تشغيل. من قراءة الشيفرة أشرت إلى سطر واحد يراقب موضع ذاكرة خاطئًا. كتب أحد أعضاء المشروع الإصلاح وتحقق منه على أربع وحدات B100.", "c1b": "توقفت 7 من 7 تشغيلات", "c1a": "نجاح 32 من 32 اختبارًا (4× B100)", "c2Tag": "AMD MI355X · SGLang / AITER · CASE-007", "c2h": "إجابة أولى جيدة ثم كلام بلا معنى", "c2": "أجاب نموذج على معالج AMD MI355X مرة واحدة بشكل سليم ثم انهار في كل ما تلاها. اشتبهت ببقايا بيانات في الذاكرة وكتبت اختبارًا مستقلًا لها، فشغّله مهندس يملك العتاد وأكد السبب.", "c2b": "442 من 444 خاطئة", "c2a": "0 من 444 خاطئة", "c3Tag": "FlashInfer CUDA · mm_fp4 · PR #10784", "c3h": "بيانات تُستبدل دون تحذير", "c3": "كان بإمكان إحدى دوال FP4 في FlashInfer الكتابة بصمت خارج المساحة المخصصة لها دون أي خطأ. كتبتُ إصلاح التحقق ودمجه المشروع رسميًا في 15 ديسمبر 2026.", "c3b": "استبدال صامت للذاكرة", "c3a": "رسالة خطأ واضحة", "bef": "قبل", "aft": "بعد", "read": "عرض السجل العام ←", "prH": "خيارات بنطاق وسعر ثابت", "prSub": "حدود واضحة وتكلفة محددة مسبقًا وكتابيًا بالكامل. تضاف ضريبة القيمة المضافة عند الاقتضاء. دون مكالمات أو مناوبة 24/7 أو تشغيل للخوادم.", "optALabel": "الخيار أ · دخول سريع", "optATitle": "فرز وتحليل سريع (Triage)", "optAPrice": "€490", "optATurn": "24–48 ساعة · عن بُعد وكتابيًا", "optADesc": "ليس «نظرة سريعة» متبوعة بمحاولة بيع: تخرج حتمًا بحصر دقيق لموضع العطل وفرضية جذرية قابلة للاختبار، ثم تقرر بنفسك هل يكمل فريقك أم نواصل للتحقق العميق.", "aP1": "فرز سريع للسجلات والإعدادات ومسار الشيفرة عبر المحرك والتوجيه وبيئة التشغيل", "aP2": "مخرج ملموس مضمون: حصر نطاق العطل، وفرضية سبب جذري، والمسارات المستبعدة", "aP3": "تحديد الملف والإصدار وشرط التفعيل متى أمكن إثباتها من الشيفرة", "aP4": "سكربت فحص أو إعادة إنتاج مختصر أو مسار تجاوز عملي", "aP5": "حرية كاملة دون التزام: ينفذ فريقك الحل داخليًا أو ننتقل للخيار ب", "optABtn": "طلب الخيار أ", "optBLabel": "الخيار ب · تحقق كامل على العتاد", "optBTitle": "إعادة إنتاج على العتاد وخطة إصلاح", "optBPrice": "€1,590", "optBTurn": "2–4 أيام عمل · وصول عن بُعد أو عتاد مستهدف", "optBDesc": "لتوقفات العناقيد المكلفة، أو تشغيل معماريات جديدة (Hopper وBlackwell وInstinct)، أو الأعطال التي تتطلب إعادة إنتاج فعلية عبر وصول عن بُعد أو عتاد مستأجر.", "bP1": "يشمل جميع بنود الخيار أ بالكامل", "bP2": "إعادة إنتاج وقياس فعلي على فئة المعالج المستهدفة (عبر وصول عن بُعد أو عتاد مستأجر)", "bP3": "تحقق بضوابط صفرية وإيجابية مع قياسات قبل وبعد قابلة للتكرار", "bP4": "مخطط إصلاح أو إعداد مختبَر مع فحص اختياري لمخاطر الترقية", "bP5": "ملف تسليم كتابي كامل ومتابعة غير متزامنة عبر البريد — دون اجتماعات", "optBBtn": "طلب الخيار ب", "retTitle": "احتياطي تصعيد مستوى ثالث (Tier-3)", "retText": "يُحدَّد النطاق حسب الحالة لمزودي السحابة والاستدلال ومكاملي الأنظمة الذين يحتاجون سند تصعيد كتابيًا غير متزامن بنوافذ استجابة محددة — دون مناوبة 24/7 ودون اجتماعات.", "retBtn": "الاستفسار عبر البريد", "fH": "إجابات مباشرة", "q1": "لماذا لا توجد مكالمات تعارف أو اجتماعات؟", "a1": "في أعطال استدلال GPU توجد الحقائق داخل السجلات وخيارات التشغيل وتاريخ الالتزامات البرمجية. المكالمات التمهيدية تستهلك وقت الهندسة دون داعٍ؛ الفرز الكتابي غير المتزامن يوصلك إلى حصر دقيق بشكل أسرع.", "q2": "ماذا لو لم يُحسم السبب الجذري نهائيًا ضمن الخيار أ؟", "a2": "لا تخرج خالي الوفاض أبدًا: تستلم حصرًا كتابيًا واضحًا، وأقوى فرضية قابلة للاختبار، وخطوات التحقق التالية، وسجل استبعاد للمسارات المفحوصة حتى لا يكرر فريقك العمل. وإذا كانت الحالة خارج نطاقي مسبقًا فأعتذر قبل الدفع.", "q3": "هل تستخدم أدوات ذكاء اصطناعي في التحليل؟", "a3": "نعم، لتسريع مسح الشيفرات الكبيرة واختبار الفرضيات. يُعامل كل مخرج كنقطة اشتباه غير مثبتة حتى يُؤكد بالشيفرة أو اختبار إعادة الإنتاج أو القياس الفعلي. إن كان محظورًا إدخال موادك في أدوات سحابية فأخبرني قبل الإرسال.", "q4": "هل يُختبر كل تقرير على عتاد GPU حقيقي؟", "a4": "ليس دائمًا — ولذلك يوضح كل تقرير بصراحة ما تم التحقق منه في الشيفرة، وما شُغّل كفحص منطقي معزول، وما قِيس فعليًا على معالجات GPU.", "q5": "هل تبقى حالات العملاء سرية؟", "a5": "نعم. تبقى جميع أعمال التشخيص والسجلات والسكربتات المدفوعة سرية تمامًا ولا يُنشر منها شيء إلا بموافقة صريحة منك.", "enH": "لفريقك الهندسي", "enP": "مراجعة مباشرة للالتزامات البرمجية وسكربتات الاختبار ومستويات الإثبات وسلاسل النقاش العامة.", "e1": "gpu-kernel-forensics — التدقيقات والاختبارات الحالية", "e2": "inference-fail-lab — أرشيف الحالات وسكربتات إعادة الإنتاج", "e3": "ملف GitHub — الإصلاحات المدمجة وتحليلات القضايا", "e4": "Hugging Face — تقييمات عملية للنماذج ومحركات الاستدلال", "endH": "تواجه عائقًا حاليًا في خوادم الاستدلال؟", "endSub": "أرسل سجل الخطأ المنقّح وطراز المعالج وإصدار المحرك، وتصلك إفادة مبدئية كتابية مجانية خلال 24 ساعة — دون مكالمات.", "mail": "مراسلة ستيفان بيرله", "imp": "البيانات القانونية / Impressum", "subj": "تشخيص استدلال: ", "subjA": "الخيار أ (€490) — فرز وتحليل سريع", "subjB": "الخيار ب (€1,590) — إعادة إنتاج على العتاد وخطة إصلاح", "subjR": "استفسار حول احتياطي تصعيد Tier-3", "body": "مرحبًا ستيفان،\n\nالمحرك والإصدار:\nطراز المعالج والعدد:\nأمر التشغيل والخيارات:\nالعرض أو سجل الخطأ:\nهل يتوفر وصول عن بُعد (نعم/لا):\nمنذ متى وما الذي تغير:\n"}};
+const U = {"hang": "https://github.com/sbeierle/gpu-kernel-forensics/blob/main/audits/flashinfer_10821_lamport_allreduce_race.md", "garb": "https://github.com/sbeierle/inference-fail-lab/blob/main/cases/CASE-007.md", "mem": "https://github.com/sbeierle/inference-fail-lab/blob/main/cases/CASE-017.md", "slow": "https://github.com/sbeierle/inference-fail-lab/blob/main/cases/CASE-006.md", "first": "https://github.com/sbeierle/inference-fail-lab/blob/main/cases/CASE-016.md", "multi": "https://github.com/sbeierle/inference-fail-lab/blob/main/cases/CASE-012.md"};
+const MAIL = "stefan.beierle@pm.me";
+let lang = "en";
+const $ = s => document.querySelector(s);
+
+function mailHref(subject, body) {
+  return "mailto:" + MAIL + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body);
+}
+
+function pick() {
+  const k = $('input[name="s"]:checked').value;
+  const d = T[lang];
+  $("#o").textContent = d[k + "O"];
+  $("#n").textContent = d[k + "W"];
+  $("#c").href = U[k];
+  $("#m").href = mailHref(d.subj + d[k + "N"], d.body);
+}
+
+function set(l) {
+  lang = l;
+  const d = T[l];
+  document.documentElement.lang = l;
+  document.documentElement.dir = l === "ar" ? "rtl" : "ltr";
+  document.querySelectorAll("[data-t]").forEach(el => {
+    const key = el.dataset.t;
+    if (d[key] !== undefined) el.textContent = d[key];
+  });
+  document.querySelectorAll(".lang button").forEach(b => {
+    b.setAttribute("aria-pressed", String(b.dataset.l === l));
+  });
+  document.title = "Stefan Beierle — " + d.h1;
+  $("#btnA").href = mailHref(d.subjA, d.body);
+  $("#btnB").href = mailHref(d.subjB, d.body);
+  $("#btnR").href = mailHref(d.subjR, d.body);
+  $("#btnFoot").href = mailHref(d.subj.trim(), d.body);
+  pick();
+  try { localStorage.setItem("lang", l); } catch (e) {}
+}
+
+document.querySelectorAll(".lang button").forEach(b => {
+  b.addEventListener("click", () => set(b.dataset.l));
+});
+document.querySelectorAll('input[name="s"]').forEach(i => {
+  i.addEventListener("change", pick);
+});
+
+let saved = null;
+try { saved = localStorage.getItem("lang"); } catch (e) {}
+const navLang = (navigator.language || "en").slice(0, 2);
+set(T[saved] ? saved : (T[navLang] ? navLang : "en"));
+</script>
 </body>
 </html>
